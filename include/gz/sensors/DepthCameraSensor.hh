@@ -138,12 +138,21 @@ namespace gz
       /// \return height of the image
       public: virtual unsigned int ImageHeight() const override;
 
-      /// \brief Get image width.
-      /// \return width of the image
+      /// \brief Get the far limit of the valid depth range: the
+      /// `<camera><depth_camera><clip><far>` value, or
+      /// `<camera><clip><far>` if it is not set. Depth beyond this distance
+      /// is reported as +inf. Use DepthCamera()->FarClipPlane() to get the
+      /// frustum far clip plane.
+      /// \return Depth far clip distance in meters.
       public: virtual double FarClip() const;
 
-      /// \brief Get image height.
-      /// \return height of the image
+      /// \brief Get the near limit of the valid depth range: the
+      /// `<camera><depth_camera><clip><near>` value, or
+      /// `<camera><clip><near>` if it is not set. Geometry between
+      /// `<camera><clip><near>` and this distance is reported as -inf.
+      /// Use DepthCamera()->NearClipPlane() to get the frustum near clip
+      /// plane; geometry closer than that is not rendered.
+      /// \return Depth near clip distance in meters.
       public: virtual double NearClip() const;
 
       // Documentation inherited.
