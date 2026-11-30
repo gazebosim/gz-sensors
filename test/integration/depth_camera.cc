@@ -1036,14 +1036,16 @@ void DepthCameraSensorTest::DepthCameraClip(
   auto scene = engine->CreateScene("scene");
   auto root = scene->RootVisual();
 
-  // Place a small sensor housing box around the camera origin (within
-  // clip.near = 0.1 m) to verify near clipping lets the depth camera see
-  // through its own housing while depth_camera.clip.near (0.5 m) enforces
-  // the depth deadzone.
+  // Place a thin wall in front of the lens, closer than clip.near (front
+  // face at x = 0.03 m < 0.1 m) and covering the whole field of view, like
+  // a sensor housing. Step 1 only sees the target box if geometry closer
+  // than clip.near is not rendered and does not occlude, while
+  // depth_camera.clip.near (0.5 m) still reports closer targets as -inf
+  // (step 2).
   gz::rendering::VisualPtr housing = scene->CreateVisual("housing");
   housing->AddGeometry(scene->CreateBox());
-  housing->SetLocalPosition(0.0, 0.0, 0.0);
-  housing->SetLocalScale(0.05, 0.05, 0.05);
+  housing->SetLocalPosition(0.04, 0.0, 0.0);
+  housing->SetLocalScale(0.02, 1.0, 1.0);
   root->AddChild(housing);
 
   double unitBoxSize = 1.0;
