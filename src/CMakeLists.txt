@@ -153,8 +153,8 @@ set(cpu_lidar_sources CpuLidarSensor.cc)
 gz_add_component(cpu_lidar SOURCES ${cpu_lidar_sources} GET_TARGET_NAME cpu_lidar_target)
 target_link_libraries(${cpu_lidar_target}
   PRIVATE
-    gz-msgs::gz-msgs
-    gz-transport::gz-transport
+    gz-msgs${GZ_MSGS_VER}::gz-msgs${GZ_MSGS_VER}
+    gz-transport${GZ_TRANSPORT_VER}::gz-transport${GZ_TRANSPORT_VER}
 )
 
 set(altimeter_sources AltimeterSensor.cc)
