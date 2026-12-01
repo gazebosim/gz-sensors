@@ -361,6 +361,7 @@ gz::msgs::CameraInfo CameraInfoForLens(const std::string &_renderEngine,
   if (!sensor)
   {
     engine->DestroyScene(scene);
+    gz::rendering::unloadEngine(engine->Name());
     return {};
   }
   sensor->SetScene(scene);
@@ -375,6 +376,7 @@ gz::msgs::CameraInfo CameraInfoForLens(const std::string &_renderEngine,
 
   mgr.Remove(sensor->Id());
   engine->DestroyScene(scene);
+  gz::rendering::unloadEngine(engine->Name());
   return infoHelper.Message();
 }
 
@@ -420,8 +422,6 @@ TEST_P(WideAngleCameraSensorTest, CameraInfoMatchesLens)
   EXPECT_NEAR(200.0, info.intrinsics().k(2), 1e-6);
   EXPECT_NEAR(200.0 / std::tan(hfov / 2.0), info.intrinsics().k(4), 1e-3);
   EXPECT_NEAR(150.0, info.intrinsics().k(5), 1e-6);
-
-  gz::rendering::unloadEngine(engine->Name());
 }
 
 INSTANTIATE_TEST_SUITE_P(WideAngleCameraSensor, WideAngleCameraSensorTest,
