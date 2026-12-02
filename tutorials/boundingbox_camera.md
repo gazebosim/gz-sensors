@@ -88,8 +88,8 @@ As we can see, we define a sensor with the following SDF elements:
     * 3D box: Oriented 3D box defined by the center position / orientation / size
     The default value is Visible 2d box.
     The `<box_type>` values can be
-    - For visible 2d boxes: `2d`, `visible_2d`, “`visible_box_2d`
-    - For full 2d boxes: `full_2d`, “`visible_box_2d`
+    - For visible 2d boxes: `2d`, `visible_2d`, `visible_box_2d`
+    - For full 2d boxes: `full_2d`, `full_box_2d`
     - For 3d boxes: `3d`
 * `<camera>`: The camera, which has the following child elements:
   	* `<horizontal_fov>`: The horizontal field of view, in radians.
