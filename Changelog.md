@@ -1,5 +1,28 @@
 ## Gazebo Sensors 8
 
+### Gazebo Sensors 8.4.0 (2026-12-02)
+
+1. Correct the full 2D bounding-box alias in the camera tutorial
+    * [Pull request #726](https://github.com/gazebosim/gz-sensors/pull/726)
+
+1. Add CpuLidarSensor for physics-based lidar without rendering
+    * [Pull request #725](https://github.com/gazebosim/gz-sensors/pull/725)
+
+1. Fix flaky DVL integration tests
+    * [Pull request #718](https://github.com/gazebosim/gz-sensors/pull/718)
+
+1. WideAngleCameraSensor: publish camera_info that matches the lens
+    * [Pull request #722](https://github.com/gazebosim/gz-sensors/pull/722)
+
+1. Camera: support B8G8R8 image format
+    * [Pull request #717](https://github.com/gazebosim/gz-sensors/pull/717)
+
+1. update maintainers
+    * [Pull request #705](https://github.com/gazebosim/gz-sensors/pull/705)
+
+1. Fix frame IDs in wide angle and bounding box camera messages
+    * [Pull request #708](https://github.com/gazebosim/gz-sensors/pull/708)
+
 ### Gazebo Sensors 8.3.0 (2026-10-23)
 
 1. Fix custom camera_info_topic handling for camera sensors
