@@ -15,6 +15,7 @@
  *
 */
 
+#include <cmath>
 #include <cstring>
 #include <gtest/gtest.h>
 
@@ -628,7 +629,8 @@ void GpuLidarSensorTest::VerticalLidar(const std::string &_renderEngine)
   const unsigned int vertSamples = 4;
   const double vertMinAngle = -GZ_PI/4.0;
   const double vertMaxAngle = GZ_PI/4.0;
-  const double rangeResolution = 0.01;
+  // This test compares the unrounded geometry with the expected distance.
+  const double rangeResolution = 0.0;
   const double rangeMin = 0.08;
   const double rangeMax = 10.0;
   const bool alwaysOn = 1;
@@ -991,6 +993,98 @@ TEST_P(GpuLidarSensorTest, ManualUpdate)
 #endif
 {
   ManualUpdate(GetParam());
+}
+
+/////////////////////////////////////////////////
+TEST(GpuLidarResolution, RejectTooManyRings)
+{
+  auto sdf = GpuLidarToSdf("oversized", gz::math::Pose3d::Zero, 30,
+      "/oversized", 2, 1, -0.2, 0.2, 2, 32769, -0.1, 0.1, 0, 0.08, 10,
+      true, false, "lidar_frame");
+  gz::sensors::GpuLidarSensor sensor;
+  EXPECT_FALSE(sensor.Load(sdf));
+}
+
+/////////////////////////////////////////////////
+TEST_P(GpuLidarSensorTest, ResampledScanAndPointCloud)
+{
+  auto *engine = gz::rendering::engine(GetParam());
+  if (!engine)
+    GTEST_SKIP() << "Rendering engine unavailable";
+
+  auto scene = engine->CreateScene("resampled_lidar");
+  auto box = scene->CreateVisual("box");
+  box->AddGeometry(scene->CreateBox());
+  box->SetLocalPosition(1, 0, 0);
+  scene->RootVisual()->AddChild(box);
+
+  // All rays hit the box. The output has half as many columns and twice
+  // as many rows as the raw frame.
+  const std::string topic = "/gz/sensors/test/resampled_lidar";
+  auto sdf = GpuLidarToSdf("resampled", gz::math::Pose3d::Zero, 30, topic,
+      32, 0.5, -0.2, 0.2, 4, 2, -0.1, 0.1, 0.1, 0.08, 10,
+      true, false, "lidar_frame");
+  gz::sensors::Manager mgr;
+  auto *sensor = mgr.CreateSensor<gz::sensors::GpuLidarSensor>(sdf);
+  ASSERT_NE(nullptr, sensor);
+  sensor->SetScene(scene);
+
+  unsigned int rawWidth = 0;
+  unsigned int rawHeight = 0;
+  auto connection = sensor->ConnectNewLidarFrame(
+      [&](const float *, unsigned int _width, unsigned int _height,
+          unsigned int, const std::string &)
+      {
+        rawWidth = _width;
+        rawHeight = _height;
+      });
+
+  WaitForMessageTestHelper<gz::msgs::LaserScan> scans(topic);
+  WaitForMessageTestHelper<gz::msgs::PointCloudPacked> clouds(
+      topic + "/points");
+  mgr.RunOnce(std::chrono::steady_clock::duration::zero(), true);
+  ASSERT_TRUE(scans.WaitForMessage(std::chrono::seconds(10))) << scans;
+  ASSERT_TRUE(clouds.WaitForMessage(std::chrono::seconds(10))) << clouds;
+
+  EXPECT_EQ(32u, rawWidth);
+  EXPECT_EQ(4u, rawHeight);
+  const auto scan = scans.Message();
+  const auto cloud = clouds.Message();
+  EXPECT_EQ(16u, scan.count());
+  EXPECT_EQ(8u, scan.vertical_count());
+  EXPECT_DOUBLE_EQ(0.4 / 15, scan.angle_step());
+  EXPECT_DOUBLE_EQ(0.2 / 7, scan.vertical_angle_step());
+  ASSERT_EQ(128, scan.ranges_size());
+  ASSERT_EQ(128, scan.intensities_size());
+  EXPECT_EQ(scan.count(), cloud.width());
+  EXPECT_EQ(scan.vertical_count(), cloud.height());
+  EXPECT_EQ(cloud.width() * cloud.point_step(), cloud.row_step());
+  ASSERT_EQ(cloud.row_step() * cloud.height(), cloud.data().size());
+
+  for (unsigned int row = 0; row < cloud.height(); ++row)
+  {
+    const double elevation = scan.vertical_angle_min() +
+        row * scan.vertical_angle_step();
+    for (unsigned int col = 0; col < cloud.width(); ++col)
+    {
+      const auto index = row * cloud.width() + col;
+      const double azimuth = scan.angle_min() + col * scan.angle_step();
+      EXPECT_DOUBLE_EQ(0.5, scan.ranges(index));
+      EXPECT_DOUBLE_EQ(sensor->Range(index), scan.ranges(index));
+      EXPECT_DOUBLE_EQ(sensor->Retro(index), scan.intensities(index));
+      float xyz[3];
+      std::memcpy(xyz, cloud.data().data() + index * cloud.point_step(),
+          sizeof(xyz));
+      EXPECT_NEAR(0.5 * std::cos(elevation) * std::cos(azimuth), xyz[0], 1e-6);
+      EXPECT_NEAR(0.5 * std::cos(elevation) * std::sin(azimuth), xyz[1], 1e-6);
+      EXPECT_NEAR(0.5 * std::sin(elevation), xyz[2], 1e-6);
+    }
+  }
+
+  box.reset();
+  mgr.Remove(sensor->Id());
+  engine->DestroyScene(scene);
+  gz::rendering::unloadEngine(engine->Name());
 }
 
 /////////////////////////////////////////////////
