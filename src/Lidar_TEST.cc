@@ -224,3 +224,108 @@ TEST(Lidar_TEST, CreateLaserFailures)
   sensor.Update(std::chrono::steady_clock::duration(
     std::chrono::milliseconds(100)));
 }
+
+//////////////////////////////////////////////////
+TEST(Lidar_TEST, InterpolateScan)
+{
+  gz::sensors::Lidar sensor;
+  ASSERT_TRUE(sensor.Load(LidarToSDF("interpolate", 30, "/interpolate",
+      2, 1.5, -1, 1, 2, 1.5, -0.5, 0.5, 0, 0, 20, 1234u, true, false)));
+
+  // Two rows of (range, intensity, unused) triples.
+  sensor.laserBuffer = new float[12]{
+      1, 10, 0, 3, 30, 0,
+      5, 50, 0, 9, 90, 0};
+
+  EXPECT_EQ(2u, sensor.RayCount());
+  EXPECT_EQ(2u, sensor.VerticalRayCount());
+  EXPECT_EQ(3u, sensor.RangeCount());
+  EXPECT_EQ(3u, sensor.VerticalRangeCount());
+  EXPECT_DOUBLE_EQ(1.0, sensor.AngleResolution());
+  EXPECT_DOUBLE_EQ(0.5, sensor.VerticalAngleResolution());
+
+  std::vector<double> ranges;
+  sensor.Ranges(ranges);
+  const std::vector<double> expected{1, 2, 3, 3, 4.5, 6, 5, 7, 9};
+  ASSERT_EQ(expected, ranges);
+  for (int i = 0; i < 9; ++i)
+  {
+    EXPECT_DOUBLE_EQ(expected[i], sensor.Range(i));
+    EXPECT_DOUBLE_EQ(10 * expected[i], sensor.Retro(i));
+  }
+}
+
+//////////////////////////////////////////////////
+TEST(Lidar_TEST, ReduceScanAndRoundRanges)
+{
+  gz::sensors::Lidar sensor;
+  ASSERT_TRUE(sensor.Load(LidarToSDF("reduce", 30, "/reduce",
+      4, 0.5, -1, 1, 2, 0.5, 0, 0.5, 0.25, 0, 10, 1234u, true, false)));
+  sensor.laserBuffer = new float[24]{
+      1.1f, 10, 0, 2, 20, 0, 3, 30, 0, 4.2f, 40, 0,
+      5, 50, 0, 6, 60, 0, 7, 70, 0, 8, 80, 0};
+
+  EXPECT_EQ(2u, sensor.RangeCount());
+  EXPECT_EQ(1u, sensor.VerticalRangeCount());
+  EXPECT_DOUBLE_EQ(2.0, sensor.AngleResolution());
+  EXPECT_DOUBLE_EQ(0.0, sensor.VerticalAngleResolution());
+  std::vector<double> ranges;
+  sensor.Ranges(ranges);
+  EXPECT_EQ((std::vector<double>{1.0, 4.25}), ranges);
+  EXPECT_DOUBLE_EQ(40.0, sensor.Retro(1));
+  EXPECT_DOUBLE_EQ(0.0, sensor.Range(-1));
+  EXPECT_DOUBLE_EQ(0.0, sensor.Retro(-1));
+  EXPECT_DOUBLE_EQ(0.0, sensor.Range(2));
+  EXPECT_DOUBLE_EQ(0.0, sensor.Retro(2));
+}
+
+//////////////////////////////////////////////////
+TEST(Lidar_TEST, PreserveMissingReturns)
+{
+  gz::sensors::Lidar sensor;
+  ASSERT_TRUE(sensor.Load(LidarToSDF("missing", 30, "/missing",
+      3, 2, -1, 1, 1, 1, 0, 0, 0.5, 0, 10, 1234u, true, false)));
+  sensor.laserBuffer = new float[9]{
+      -gz::math::INF_F, 0, 0, 2.1f, 10, 0, gz::math::INF_F, 0, 0};
+
+  std::vector<double> ranges;
+  sensor.Ranges(ranges);
+  EXPECT_EQ((std::vector<double>{-gz::math::INF_D, -gz::math::INF_D,
+      2.0, 2.0, gz::math::INF_D, gz::math::INF_D}), ranges);
+  EXPECT_DOUBLE_EQ(10.0, sensor.Retro(2));
+  EXPECT_DOUBLE_EQ(0.0, sensor.Retro(4));
+}
+
+//////////////////////////////////////////////////
+TEST(Lidar_TEST, RoundAfterInterpolation)
+{
+  gz::sensors::Lidar sensor;
+  ASSERT_TRUE(sensor.Load(LidarToSDF("round", 30, "/round",
+      2, 1.5, -1, 1, 1, 1, 0, 0, 1, 0.2, 2.8, 1234u, true, false)));
+  sensor.laserBuffer = new float[6]{0.25f, 0, 0, 2.6f, 1, 0};
+
+  // The midpoint is 1.425 m. Rounding the endpoints first would change it.
+  EXPECT_DOUBLE_EQ(0.2, sensor.Range(0));
+  EXPECT_DOUBLE_EQ(1.0, sensor.Range(1));
+  EXPECT_DOUBLE_EQ(2.8, sensor.Range(2));
+  EXPECT_DOUBLE_EQ(0.5, sensor.Retro(1));
+  EXPECT_FLOAT_EQ(2.6f, sensor.laserBuffer[3]);
+}
+
+//////////////////////////////////////////////////
+TEST(Lidar_TEST, InvalidResolution)
+{
+  sdf::Sensor config;
+  config.SetName("invalid_resolution");
+  config.SetType(sdf::SensorType::LIDAR);
+  sdf::Lidar lidar;
+  lidar.SetHorizontalScanResolution(-1.0);
+  config.SetLidarSensor(lidar);
+  gz::sensors::Lidar negative;
+  EXPECT_FALSE(negative.Load(config));
+
+  lidar.SetHorizontalScanResolution(1e10);
+  config.SetLidarSensor(lidar);
+  gz::sensors::Lidar oversized;
+  EXPECT_FALSE(oversized.Load(config));
+}

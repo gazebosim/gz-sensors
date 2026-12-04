@@ -19,6 +19,7 @@
 
 #include <gz/utils/ImplPtr.hh>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gz/utils/SuppressWarning.hh>
@@ -121,29 +122,23 @@ namespace gz
       /// \return The maximum range
       public: double RangeMax() const;
 
-      /// \brief Get the range resolution
-      ///      If RangeResolution is 1, the number of simulated rays is equal
-      ///      to the number of returned range readings. If it's less than 1,
-      ///      fewer simulated rays than actual returned range readings are
-      ///      used, the results are interpolated from two nearest neighbors,
-      ///      and vice versa.
-      /// \return The Range Resolution
+      /// \brief Get the distance increment in meters used to round finite
+      /// range readings. Zero keeps the full precision of each reading.
       public: double RangeResolution() const;
 
       /// \brief Get the ray count
       /// \return The number of rays
       public: unsigned int RayCount() const;
 
-      /// \brief Get the range count
-      /// \return The number of ranges
+      /// \brief Get the number of horizontal readings in the output scan.
+      /// The scan interpolates between simulated rays when the counts differ.
       public: unsigned int RangeCount() const;
 
       /// \brief Get the vertical scan line count
       /// \return The number of scan lines vertically
       public: unsigned int VerticalRayCount() const;
 
-      /// \brief Get the vertical scan line count
-      /// \return The number of scan lines vertically
+      /// \brief Get the number of vertical readings in the output scan.
       public: unsigned int VerticalRangeCount() const;
 
       /// \brief Get the vertical scan bottom angle
@@ -173,8 +168,9 @@ namespace gz
       ///         scan, and some from another scan. You can solve this
       ///         problem by using SetActive(false) `<your accessor loop>`
       ///         SetActive(true).
-      /// \param[in] _index Index of specific ray
-      /// \return Returns RangeMax for no detection.
+      /// \param[in] _index Index in the returned scan
+      /// \return Distance in meters. Out-of-range returns retain their
+      /// signed infinity. NaN returns are reported as RangeMax().
       public: double Range(const int _index) const;
 
       /// \brief Get all the ranges
@@ -188,7 +184,7 @@ namespace gz
       ///         scan, and some from another scan. You can solve this
       ///         problem by using SetActive(false) `<your accessor loop>`
       ///         SetActive(true).
-      /// \param[in] _index Index of specific ray
+      /// \param[in] _index Index in the returned scan
       /// \return Intensity value of ray
       public: double Retro(const int _index) const;
 
@@ -242,6 +238,11 @@ namespace gz
       /// \return Visibility mask
       public: uint32_t VisibilityMask() const;
 
+      /// \brief Read a range and intensity from the output scan grid.
+      /// The caller must hold lidarMutex and supply a valid output index.
+      protected: std::pair<double, double> RangeAndIntensity(
+          unsigned int _index) const;
+
       /// \brief Clamp a finite range value to min / max range.
       /// +/-inf values will not be clamped because they mean lidar returns are
       /// outside the detectable range.
@@ -254,7 +255,7 @@ namespace gz
       public: mutable std::mutex lidarMutex;
       GZ_UTILS_WARN_RESUME__DLL_INTERFACE_MISSING
 
-      /// \brief Raw buffer of laser data.
+      /// \brief Raw laser data, with RayCount() by VerticalRayCount() rays.
       public: float *laserBuffer = nullptr;
 
       /// \brief true if Load() has been called and was successful

@@ -14,6 +14,8 @@
  * limitations under the License.
  *
 */
+#include <limits>
+
 #if defined(_MSC_VER)
   #pragma warning(push)
   #pragma warning(disable: 4005)
@@ -39,8 +41,8 @@ using namespace gz::sensors;
 class gz::sensors::GpuLidarSensor::Implementation
 {
   /// \brief Fill the point cloud packed message
-  /// \param[in] _laserBuffer Lidar data buffer.
-  public: void FillPointCloudMsg(const float *_laserBuffer);
+  /// \param[in] _lidar Sensor providing the output scan.
+  public: void FillPointCloudMsg(const GpuLidarSensor &_lidar);
 
   /// \brief Rendering camera
   public: gz::rendering::GpuRaysPtr gpuRays;
@@ -135,6 +137,18 @@ bool GpuLidarSensor::Load(const sdf::Sensor &_sdf)
       {"intensity", msgs::PointCloudPacked::Field::FLOAT32},
       {"ring", msgs::PointCloudPacked::Field::UINT16}});
 
+  // Ring indices are uint16 and the packed message must fit in protobuf.
+  const auto rows = this->VerticalRangeCount();
+  const auto bytes = static_cast<uint64_t>(this->RangeCount()) * rows *
+      this->dataPtr->pointMsg.point_step();
+  if (rows > std::numeric_limits<uint16_t>::max() + 1u ||
+      bytes > std::numeric_limits<int>::max())
+  {
+    this->initialized = false;
+    gzerr << "Lidar resolution exceeds the point cloud format.\n";
+    return false;
+  }
+
   if (this->Scene())
     this->CreateLidar();
 
@@ -204,6 +218,7 @@ bool GpuLidarSensor::CreateLidar()
   this->dataPtr->gpuRays->SetVerticalAngleMax(
       this->VerticalAngleMax().Radian());
 
+  // Render the requested rays. Lidar interpolates them onto the output grid.
   this->dataPtr->gpuRays->SetRayCount(this->RayCount());
   this->dataPtr->gpuRays->SetVerticalRayCount(
       this->VerticalRayCount());
@@ -213,9 +228,8 @@ bool GpuLidarSensor::CreateLidar()
       this->dataPtr->gpuRays);
 
   // Set the values on the point message.
-  this->dataPtr->pointMsg.set_width(this->dataPtr->gpuRays->RangeCount());
-  this->dataPtr->pointMsg.set_height(
-      this->dataPtr->gpuRays->VerticalRangeCount());
+  this->dataPtr->pointMsg.set_width(this->RangeCount());
+  this->dataPtr->pointMsg.set_height(this->VerticalRangeCount());
   this->dataPtr->pointMsg.set_row_step(
       this->dataPtr->pointMsg.point_step() *
       this->dataPtr->pointMsg.width());
@@ -240,8 +254,8 @@ void GpuLidarSensor::OnNewLidarFrame(const float *_scan,
   GZ_PROFILE("GpuLidarSensor::OnNewLidarFrame");
   std::lock_guard<std::mutex> lock(this->lidarMutex);
 
-  unsigned int samples = _width * _height * _channels;
-  unsigned int lidarBufferSize = samples * sizeof(float);
+  const size_t samples = static_cast<size_t>(_width) * _height * _channels;
+  const size_t lidarBufferSize = samples * sizeof(float);
 
   if (!this->laserBuffer)
     this->laserBuffer = new float[samples];
@@ -277,7 +291,7 @@ bool GpuLidarSensor::Update(const std::chrono::steady_clock::duration &_now)
 
   this->PublishLidarScan(_now);
 
-  if (this->dataPtr->pointPub.HasConnections())
+  if (this->laserBuffer && this->dataPtr->pointPub.HasConnections())
   {
     // Set the time stamp
     *this->dataPtr->pointMsg.mutable_header()->mutable_stamp() =
@@ -296,7 +310,7 @@ bool GpuLidarSensor::Update(const std::chrono::steady_clock::duration &_now)
       }
     }
 
-    this->dataPtr->FillPointCloudMsg(this->laserBuffer);
+    this->dataPtr->FillPointCloudMsg(*this);
 
     {
       this->AddSequence(this->dataPtr->pointMsg.mutable_header());
@@ -350,20 +364,14 @@ bool GpuLidarSensor::HasConnections() const
 
 //////////////////////////////////////////////////
 void GpuLidarSensor::Implementation::FillPointCloudMsg(
-    const float *_laserBuffer)
+    const GpuLidarSensor &_lidar)
 {
   GZ_PROFILE("GpuLidarSensorPrivate::FillPointCloudMsg");
   uint32_t width = this->pointMsg.width();
   uint32_t height = this->pointMsg.height();
-  unsigned int channels = 3;
-
-  float angleStep =
-    (this->gpuRays->AngleMax() - this->gpuRays->AngleMin()).Radian() /
-    (this->gpuRays->RangeCount()-1);
-
-  float verticleAngleStep = (this->gpuRays->VerticalAngleMax() -
-      this->gpuRays->VerticalAngleMin()).Radian() /
-    (this->gpuRays->VerticalRangeCount()-1);
+  std::lock_guard<std::mutex> lock(_lidar.lidarMutex);
+  const float angleStep = _lidar.AngleResolution();
+  const float verticalAngleStep = _lidar.VerticalAngleResolution();
 
   // Angles of ray currently processing, azimuth is horizontal, inclination
   // is vertical
@@ -383,13 +391,11 @@ void GpuLidarSensor::Implementation::FillPointCloudMsg(
     for (uint32_t i = 0; i < width; ++i)
     {
       // Index of current point, and the depth value at that point
-      auto index = j * width * channels + i * channels;
-      float depth = _laserBuffer[index];
+      const auto [depth, intensity] = _lidar.RangeAndIntensity(j * width + i);
       // Validate Depth/Radius and update pointcloud density flag
       if (isDense)
         isDense = !(gz::math::isnan(depth) || std::isinf(depth));
 
-      float intensity = _laserBuffer[index + 1];
       uint16_t ring = j;
 
       int fieldIndex = 0;
@@ -421,7 +427,7 @@ void GpuLidarSensor::Implementation::FillPointCloudMsg(
 
       azimuth += angleStep;
     }
-    inclination += verticleAngleStep;
+    inclination += verticalAngleStep;
   }
   this->pointMsg.set_is_dense(isDense);
 }
