@@ -18,11 +18,13 @@
 #define GZ_SENSORS_CAMERASENSOR_HH_
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
 #include <gz/msgs/boolean.pb.h>
 #include <gz/msgs/camera_info.pb.h>
+#include <gz/msgs/header.pb.h>
 #include <gz/msgs/image.pb.h>
 
 #include <sdf/sdf.hh>
@@ -102,6 +104,20 @@ namespace gz
       public: gz::common::ConnectionPtr ConnectImageCallback(
                   std::function<
                   void(const gz::msgs::Image &)> _callback);
+
+      /// \brief Edit the image header before CameraSensor::Update publishes
+      /// the frame and calls the image callbacks.
+      ///
+      /// The header already contains the simulation time, frame ID and
+      /// sequence number. For example, use the time to attach a matching
+      /// camera pose. If a callback throws, its edits are discarded.
+      /// Registering a header callback alone does not trigger rendering.
+      /// \param[in] _callback Called synchronously during Update. Do not
+      /// block, call Update or SetScene, or retain the header reference.
+      /// \return Keep this connection alive to receive callbacks. Connect
+      /// and disconnect between updates.
+      public: gz::common::ConnectionPtr ConnectImageHeaderCallback(
+                  std::function<void(gz::msgs::Header &)> _callback);
 
       /// \brief Set the rendering scene.
       /// \param[in] _scene Pointer to the scene
