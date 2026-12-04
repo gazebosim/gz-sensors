@@ -15,12 +15,15 @@
  *
 */
 
+#include <fstream>
 #include <gtest/gtest.h>
 
 #include <gz/msgs/image.pb.h>
 #include <gz/msgs/camera_info.pb.h>
 
 #include <gz/common/Filesystem.hh>
+#include <gz/common/Image.hh>
+#include <gz/common/TempDirectory.hh>
 #include <gz/sensors/Manager.hh>
 #include <gz/sensors/SegmentationCameraSensor.hh>
 
@@ -386,6 +389,75 @@ TEST_P(SegmentationCameraSensorTest, ImagesWithBuiltinSDF)
 {
   gz::common::Console::SetVerbosity(4);
   ImagesWithBuiltinSDF(GetParam());
+}
+
+//////////////////////////////////////////////////
+TEST_P(SegmentationCameraSensorTest, SavesCompleteSamples)
+{
+  if (std::string(GetParam()) != "ogre2")
+    GTEST_SKIP() << "Segmentation cameras require Ogre2";
+
+  auto *engine = rendering::engine(GetParam());
+  if (!engine)
+    GTEST_SKIP() << "Ogre2 is unavailable";
+
+  auto scene = engine->CreateScene("save_samples");
+  ASSERT_NE(nullptr, scene);
+  common::TempDirectory output;
+  ASSERT_TRUE(output.Valid());
+
+  // A gap in an existing dataset must not cause a sample to be overwritten.
+  const auto images = common::joinPaths(output.Path(), "images");
+  ASSERT_TRUE(common::createDirectories(images));
+  const auto existing = common::joinPaths(images, "image_0000001.png");
+  std::ofstream(existing) << "existing";
+
+  sdf::Camera camera;
+  camera.SetSaveFrames(true);
+  camera.SetSaveFramesPath(output.Path());
+  sdf::Sensor config;
+  config.SetName("save_samples");
+  config.SetTopic("/test/segmentation/save_samples");
+  config.SetType(sdf::SensorType::SEGMENTATION_CAMERA);
+  config.SetCameraSensor(camera);
+
+  sensors::Manager mgr;
+  auto *sensor = mgr.CreateSensor<sensors::SegmentationCameraSensor>(config);
+  ASSERT_NE(nullptr, sensor);
+  sensor->SetScene(scene);
+  ASSERT_NE(nullptr, sensor->SegmentationCamera());
+
+  // Give each frame a distinct label so reusing a live buffer is detectable.
+  for (int frame = 0; frame < 3; ++frame)
+  {
+    sensor->SegmentationCamera()->SetBackgroundLabel(23 + frame);
+    ASSERT_TRUE(sensor->Update(std::chrono::seconds(frame)));
+  }
+
+  // Removing the sensor must finish the last sample without another update.
+  ASSERT_TRUE(mgr.Remove(sensor->Id()));
+  std::string contents;
+  std::ifstream(existing) >> contents;
+  EXPECT_EQ("existing", contents);
+  for (int frame = 0; frame < 3; ++frame)
+  {
+    const auto suffix = "_000000" + std::to_string(frame + 2) + ".png";
+    common::Image image;
+    ASSERT_EQ(0, image.Load(common::joinPaths(
+        output.Path(), "images", "image" + suffix)));
+    EXPECT_EQ(camera.ImageWidth(), image.Width());
+    EXPECT_EQ(camera.ImageHeight(), image.Height());
+    ASSERT_EQ(0, image.Load(common::joinPaths(
+        output.Path(), "colored_maps", "colored" + suffix)));
+    ASSERT_EQ(0, image.Load(common::joinPaths(
+        output.Path(), "labels_maps", "labels" + suffix)));
+    const auto labels = image.RGBData();
+    ASSERT_FALSE(labels.empty());
+    EXPECT_EQ(23 + frame, labels.front());
+  }
+
+  engine->DestroyScene(scene);
+  rendering::unloadEngine(engine->Name());
 }
 
 //////////////////////////////////////////////////
