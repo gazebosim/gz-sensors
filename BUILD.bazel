@@ -112,6 +112,9 @@ core_test_sources = [
         name = src.replace("/", "_").replace(".cc", "").replace("src_", ""),
         srcs = [src],
         data = ["//test:sdf"],
+        env = {
+            "GZ_IP": "127.0.0.1",
+        },
         deps = [
             ":gz-sensors",
             "//test:Config",
@@ -229,6 +232,9 @@ gz_sensor_library(
 cc_test(
     name = "Camera_TEST",
     srcs = ["src/Camera_TEST.cc"],
+    env = {
+        "GZ_IP": "127.0.0.1",
+    },
     deps = [
         ":camera",
         ":gz-sensors",
@@ -367,6 +373,9 @@ gz_sensor_library(
 cc_test(
     name = "ImuSensor_TEST",
     srcs = ["src/ImuSensor_TEST.cc"],
+    env = {
+        "GZ_IP": "127.0.0.1",
+    },
     deps = [
         ":gz-sensors",
         ":imu",
@@ -401,6 +410,9 @@ gz_sensor_library(
 cc_test(
     name = "Lidar_TEST",
     srcs = ["src/Lidar_TEST.cc"],
+    env = {
+        "GZ_IP": "127.0.0.1",
+    },
     deps = [
         ":gz-sensors",
         ":lidar",
