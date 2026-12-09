@@ -16,6 +16,7 @@
 */
 
 #include <cstring>
+#include <stdexcept>
 #include <gtest/gtest.h>
 
 #include <gz/msgs/camera_info.pb.h>
@@ -201,6 +202,87 @@ void CameraSensorTest::ImagesWithBuiltinSDF(const std::string &_renderEngine)
 TEST_P(CameraSensorTest, ImagesWithBuiltinSDF)
 {
   ImagesWithBuiltinSDF(GetParam());
+}
+
+//////////////////////////////////////////////////
+TEST_P(CameraSensorTest, ImageHeaderCallback)
+{
+  auto *engine = gz::rendering::engine(GetParam());
+  if (!engine)
+    GTEST_SKIP() << "Engine '" << GetParam() << "' is not supported";
+
+  auto scene = engine->CreateScene("image_header");
+  ASSERT_NE(nullptr, scene);
+  {
+    sdf::Sensor config;
+    config.SetName("header_camera");
+    config.SetType(sdf::SensorType::CAMERA);
+    config.SetTopic("/test/integration/header_camera/image");
+    config.SetCameraSensor(sdf::Camera());
+
+    gz::sensors::CameraSensor sensor;
+    ASSERT_TRUE(sensor.Load(config));
+    ASSERT_TRUE(sensor.Init());
+    sensor.SetScene(scene);
+
+    int frames = 0;
+    auto metadata = sensor.ConnectImageHeaderCallback(
+        [&frames](gz::msgs::Header &_header)
+        {
+          ++frames;
+          EXPECT_EQ(frames, _header.stamp().sec());
+          ASSERT_EQ(2, _header.data_size());
+          EXPECT_EQ("frame_id", _header.data(0).key());
+          EXPECT_EQ("seq", _header.data(1).key());
+          auto *entry = _header.add_data();
+          entry->set_key("hardware_timestamp");
+          entry->add_value("12345");
+        });
+    EXPECT_FALSE(sensor.HasImageConnections());
+
+    // A transport subscriber can read the metadata directly.
+    WaitForMessageTestHelper<gz::msgs::Image> subscriber(sensor.Topic());
+    ASSERT_TRUE(sensor.Update(std::chrono::seconds(1)));
+    ASSERT_TRUE(subscriber.WaitForMessage(std::chrono::seconds(3)));
+    const auto published = subscriber.Message();
+    ASSERT_EQ(3, published.header().data_size());
+    EXPECT_EQ("hardware_timestamp", published.header().data(2).key());
+    ASSERT_EQ(1, published.header().data(2).value_size());
+    EXPECT_EQ("12345", published.header().data(2).value(0));
+    EXPECT_FALSE(published.data().empty());
+
+    // A failed edit must not erase metadata or prevent delivery to either
+    // the subscriber or the local image callback.
+    auto failing = sensor.ConnectImageHeaderCallback(
+        [](gz::msgs::Header &_header)
+        {
+          _header.Clear();
+          throw std::runtime_error("Failed to get pose");
+        });
+    gz::msgs::Image observed;
+    auto observer = sensor.ConnectImageCallback(
+        [&observed](const gz::msgs::Image &_msg) { observed = _msg; });
+    ASSERT_TRUE(sensor.Update(std::chrono::seconds(2)));
+    ASSERT_TRUE(subscriber.WaitForMessage(std::chrono::seconds(3)));
+    const auto second = subscriber.Message();
+    ASSERT_EQ(3, second.header().data_size());
+    EXPECT_EQ("hardware_timestamp", second.header().data(2).key());
+    EXPECT_EQ(second.header().SerializeAsString(),
+              observed.header().SerializeAsString());
+    EXPECT_TRUE(second.data() == observed.data());
+
+    // The camera reuses its message. Metadata belongs to one frame.
+    metadata.reset();
+    failing.reset();
+    ASSERT_TRUE(sensor.Update(std::chrono::seconds(3)));
+    ASSERT_TRUE(subscriber.WaitForMessage(std::chrono::seconds(3)));
+    const auto next = subscriber.Message();
+    EXPECT_EQ(2, frames);
+    EXPECT_EQ(3, next.header().stamp().sec());
+    EXPECT_EQ(2, next.header().data_size());
+  }
+  engine->DestroyScene(scene);
+  gz::rendering::unloadEngine(engine->Name());
 }
 
 //////////////////////////////////////////////////

@@ -21,6 +21,7 @@
 #include <mutex>
 #include <ostream>
 #include <string>
+#include <utility>
 
 #include <gz/common/Console.hh>
 #include <gz/common/Event.hh>
@@ -93,6 +94,9 @@ class gz::sensors::CameraSensor::Implementation
   /// is generated
   public: gz::common::EventT<
           void(const gz::msgs::Image &)> imageEvent;
+
+  /// \brief Callbacks that add metadata before publication.
+  public: gz::common::EventT<void(msgs::Header &)> imageHeaderEvent;
 
   /// \brief Connection to the Manager's scene change event.
   public: gz::common::ConnectionPtr sceneChangeConnection;
@@ -382,6 +386,27 @@ gz::common::ConnectionPtr CameraSensor::ConnectImageCallback(
 }
 
 /////////////////////////////////////////////////
+gz::common::ConnectionPtr CameraSensor::ConnectImageHeaderCallback(
+    std::function<void(gz::msgs::Header &)> _callback)
+{
+  return this->dataPtr->imageHeaderEvent.Connect(
+      [callback = std::move(_callback)](msgs::Header &_header)
+      {
+        // Commit each callback's changes only if it succeeds.
+        msgs::Header edited(_header);
+        try
+        {
+          callback(edited);
+          _header.Swap(&edited);
+        }
+        catch (...)
+        {
+          gzerr << "Exception thrown in an image header callback.\n";
+        }
+      });
+}
+
+/////////////////////////////////////////////////
 void CameraSensor::SetScene(gz::rendering::ScenePtr _scene)
 {
   std::lock_guard<std::mutex> lock(this->dataPtr->mutex);
@@ -534,6 +559,9 @@ bool CameraSensor::Update(const std::chrono::steady_clock::duration &_now)
     // publish the image message
     {
       this->AddSequence(msg.mutable_header());
+      if (this->dataPtr->imageHeaderEvent.ConnectionCount() > 0u)
+        this->dataPtr->imageHeaderEvent(*msg.mutable_header());
+
       GZ_PROFILE("CameraSensor::Update Publish");
       this->dataPtr->pub.Publish(msg);
     }
