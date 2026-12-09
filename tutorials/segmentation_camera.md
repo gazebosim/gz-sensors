@@ -271,6 +271,10 @@ To save the output of the sensor as segmentation dataset samples, we add the `<s
 In the example world we just ran (`segmentation_camera.sdf`), you'll notice that the panoptic camera is saving data to `segmentation_data/instance_camera`, while the semenatic camera is saving data to
 `segmentation_data/semantic_camera` (these are relative paths).
 
+The camera can render the next frame while it writes the previous sample to disk.
+If saving takes longer than rendering, the camera waits before saving another sample.
+Removing the sensor or closing Gazebo finishes the last pending write.
+
 ### Dataset Demo
 
 Up to this point, we have left simulation paused.

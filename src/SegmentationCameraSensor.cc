@@ -15,7 +15,12 @@
  *
 */
 
+#include <exception>
+#include <future>
+#include <iomanip>
 #include <mutex>
+#include <sstream>
+#include <system_error>
 
 #include <gz/msgs/image.pb.h>
 
@@ -39,16 +44,19 @@ class gz::sensors::SegmentationCameraSensor::Implementation
 {
   public: ~Implementation()
   {
+    this->FinishSave();
     delete [] this->segmentationColoredBuffer;
     delete [] this->segmentationLabelsBuffer;
   }
 
+  /// \brief Copy one complete sample before the renderer reuses its buffers.
+  public: void SaveSample();
 
-  /// \brief Save a sample for the dataset (image & colored map & labels map)
-  /// \return True if the image was saved successfully. False can mean
-  /// that the image save path does not exist and creation
-  /// of the path was not possible.
-  public: bool SaveSample();
+  /// \brief Write the three images belonging to the current sample.
+  public: void WriteSample();
+
+  /// \brief Wait before reusing the sample, changing paths or shutting down.
+  public: void FinishSave();
 
   /// \brief SDF Sensor DOM Object
   public: sdf::Sensor sdfSensor;
@@ -92,8 +100,11 @@ class gz::sensors::SegmentationCameraSensor::Implementation
   /// \brief Buffer contains the segmentation labels map data
   public: uint8_t *segmentationLabelsBuffer {nullptr};
 
-  /// \brief Buffer contains the image data to be saved
-  public: unsigned char *saveImageBuffer {nullptr};
+  /// \brief Only one sample can be in flight, even when the disk is slow.
+  public: std::future<void> pendingSave;
+  public: common::Image savedRgb{};
+  public: common::Image savedColors{};
+  public: common::Image savedLabels{};
 
   /// \brief Segmentation type (Semantic / Instance)
   public: rendering::SegmentationType type
@@ -112,19 +123,13 @@ class gz::sensors::SegmentationCameraSensor::Implementation
   public: bool saveSamples = false;
 
   /// \brief Folder to save the image
-  public: std::string saveImageFolder = "/images";
+  public: std::string saveImageFolder;
 
   /// \brief Folder to save the segmentation colored maps
-  public: std::string saveColoredMapsFolder = "/colored_maps";
+  public: std::string saveColoredMapsFolder;
 
   /// \brief Folder to save the segmentation labels maps
-  public: std::string saveLabelsMapsFolder = "/labels_maps";
-
-  /// \brief Path directory to where images are saved
-  public: std::string savePath = "./";
-
-  /// \brief Prefix of an image name
-  public: std::string saveImagePrefix = "./";
+  public: std::string saveLabelsMapsFolder;
 
   /// \brief Counter used to set the image filename
   public: std::uint64_t saveCounter = 0;
@@ -306,22 +311,19 @@ bool SegmentationCameraSensor::CreateCamera()
   }
 
   // Save frames properties
-  if (sdfCamera->SaveFrames())
+  this->dataPtr->FinishSave();
+  this->dataPtr->saveSamples = sdfCamera->SaveFrames();
+  if (this->dataPtr->saveSamples)
   {
-    this->dataPtr->savePath = sdfCamera->SaveFramesPath();
-    this->dataPtr->saveImagePrefix = this->Name() + "_";
-    this->dataPtr->saveSamples = true;
-
-    // Folders paths
-    this->dataPtr->saveImageFolder =
-      this->dataPtr->savePath + this->dataPtr->saveImageFolder;
+    const auto &path = sdfCamera->SaveFramesPath();
+    this->dataPtr->saveImageFolder = common::joinPaths(path, "images");
     this->dataPtr->saveColoredMapsFolder =
-      this->dataPtr->savePath + this->dataPtr->saveColoredMapsFolder;
+      common::joinPaths(path, "colored_maps");
     this->dataPtr->saveLabelsMapsFolder =
-      this->dataPtr->savePath + this->dataPtr->saveLabelsMapsFolder;
+      common::joinPaths(path, "labels_maps");
 
-    // Set the save counter to be equal number of images in the folder + 1
-    // to continue adding to the images in the folder (multi scene datasets)
+    // Continue numbering when adding another scene to the same dataset.
+    this->dataPtr->saveCounter = 0;
     if (gz::common::isDirectory(this->dataPtr->saveImageFolder))
     {
       common::DirIter endIter;
@@ -499,7 +501,6 @@ bool SegmentationCameraSensor::Update(
   {
     // Copy the rgb camera image data
     this->dataPtr->rgbCamera->Copy(this->dataPtr->image);
-    this->dataPtr->saveImageBuffer = this->dataPtr->image.Data<unsigned char>();
   }
 
   if (!this->dataPtr->segmentationColoredBuffer ||
@@ -603,67 +604,75 @@ bool SegmentationCameraSensor::HasConnections() const
 }
 
 //////////////////////////////////////////////////
-bool SegmentationCameraSensor::Implementation::SaveSample()
+void SegmentationCameraSensor::Implementation::FinishSave()
 {
-  // Attempt to create the directories if they don't exist
-  if (!gz::common::isDirectory(this->savePath))
+  if (!this->pendingSave.valid())
+    return;
+
+  try
   {
-    if (!gz::common::createDirectories(this->savePath))
-      return false;
+    this->pendingSave.get();
   }
-  if (!gz::common::isDirectory(this->saveImageFolder))
+  catch (const std::exception &_error)
   {
-    if (!gz::common::createDirectories(this->saveImageFolder))
-      return false;
+    gzerr << "Failed to save segmentation sample: " << _error.what() << "\n";
   }
-  if (!gz::common::isDirectory(this->saveColoredMapsFolder))
+}
+
+//////////////////////////////////////////////////
+void SegmentationCameraSensor::Implementation::SaveSample()
+{
+  this->FinishSave();
+  const auto width = this->camera->ImageWidth();
+  const auto height = this->camera->ImageHeight();
+  this->savedRgb.SetFromData(this->image.Data<unsigned char>(),
+      width, height, common::Image::RGB_INT8);
+  this->savedColors.SetFromData(this->segmentationColoredBuffer,
+      width, height, common::Image::RGB_INT8);
+  this->savedLabels.SetFromData(this->segmentationLabelsBuffer,
+      width, height, common::Image::RGB_INT8);
+
+  try
   {
-    if (!gz::common::createDirectories(this->saveColoredMapsFolder))
-      return false;
+    this->pendingSave = std::async(std::launch::async,
+        &Implementation::WriteSample, this);
   }
-  if (!gz::common::isDirectory(this->saveLabelsMapsFolder))
+  catch (const std::system_error &)
   {
-    if (!gz::common::createDirectories(this->saveLabelsMapsFolder))
-      return false;
+    // If a worker cannot be started, save this frame synchronously.
+    this->WriteSample();
+  }
+}
+
+//////////////////////////////////////////////////
+void SegmentationCameraSensor::Implementation::WriteSample()
+{
+  for (const auto &folder : {this->saveImageFolder,
+      this->saveColoredMapsFolder, this->saveLabelsMapsFolder})
+  {
+    if (!common::isDirectory(folder) && !common::createDirectories(folder))
+      return;
   }
 
-  auto width = this->camera->ImageWidth();
-  auto height = this->camera->ImageHeight();
+  // A previous run may have gaps or an incomplete sample. Never overwrite it.
+  while (true)
+  {
+    std::ostringstream suffix;
+    suffix << '_' << std::setw(7) << std::setfill('0')
+           << this->saveCounter++ << ".png";
+    const auto rgbPath = common::joinPaths(this->saveImageFolder,
+        "image" + suffix.str());
+    const auto colorsPath = common::joinPaths(this->saveColoredMapsFolder,
+        "colored" + suffix.str());
+    const auto labelsPath = common::joinPaths(this->saveLabelsMapsFolder,
+        "labels" + suffix.str());
+    if (common::exists(rgbPath) || common::exists(colorsPath) ||
+        common::exists(labelsPath))
+      continue;
 
-  // Save the images in format of 0000001, 0000002 .. etc
-  // Useful in sorting them in python
-  std::stringstream ss;
-  ss << std::setw(7) << std::setfill('0') << this->saveCounter;
-  std::string saveCounterString = ss.str();
-
-  std::string coloredName = "colored_" + saveCounterString + ".png";
-  std::string labelsName = "labels_" + saveCounterString + ".png";
-  std::string rgbImageName = "image_" + saveCounterString + ".png";
-
-  // Save rgb image
-  gz::common::Image rgbImage;
-  rgbImage.SetFromData(this->saveImageBuffer,
-    width, height, gz::common::Image::RGB_INT8);
-
-  rgbImage.SavePNG(
-      gz::common::joinPaths(this->saveImageFolder, rgbImageName));
-
-  // Save colored map
-  gz::common::Image localColoredImage;
-  localColoredImage.SetFromData(this->segmentationColoredBuffer,
-    width, height, gz::common::Image::RGB_INT8);
-
-  localColoredImage.SavePNG(
-      gz::common::joinPaths(this->saveColoredMapsFolder, coloredName));
-
-  // Save labels map
-  gz::common::Image localLabelsImage;
-  localLabelsImage.SetFromData(this->segmentationLabelsBuffer,
-    width, height, gz::common::Image::RGB_INT8);
-
-  localLabelsImage.SavePNG(
-      gz::common::joinPaths(this->saveLabelsMapsFolder, labelsName));
-
-  ++this->saveCounter;
-  return true;
+    this->savedRgb.SavePNG(rgbPath);
+    this->savedColors.SavePNG(colorsPath);
+    this->savedLabels.SavePNG(labelsPath);
+    return;
+  }
 }
