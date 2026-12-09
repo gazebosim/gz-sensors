@@ -44,7 +44,7 @@ sdf::ElementPtr ImuToSdf(const std::string &_name,
     << "      <pose>" << _pose << "</pose>"
     << "      <topic>" << _topic << "</topic>"
     << "      <update_rate>"<< _updateRate <<"</update_rate>"
-    << "      <alwaysOn>" << _alwaysOn <<"</alwaysOn>"
+    << "      <always_on>" << _alwaysOn <<"</always_on>"
     << "      <visualize>" << _visualize << "</visualize>"
     << "    </sensor>"
     << "  </link>"
