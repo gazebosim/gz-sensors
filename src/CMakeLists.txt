@@ -228,9 +228,25 @@ target_link_libraries(${wide_angle_camera_target}
 )
 
 # Build the unit tests.
-gz_build_tests(TYPE UNIT SOURCES ${gtest_sources} LIB_DEPS ${rendering_target})
+gz_build_tests(TYPE UNIT
+  SOURCES ${gtest_sources}
+  LIB_DEPS ${rendering_target}
+  ENVIRONMENT GZ_IP=127.0.0.1
+)
 
 # Build the unit tests that depend on components.
-gz_build_tests(TYPE UNIT SOURCES Lidar_TEST.cc LIB_DEPS ${lidar_target})
-gz_build_tests(TYPE UNIT SOURCES Camera_TEST.cc LIB_DEPS ${camera_target})
-gz_build_tests(TYPE UNIT SOURCES ImuSensor_TEST.cc LIB_DEPS ${imu_target})
+gz_build_tests(TYPE UNIT
+  SOURCES Lidar_TEST.cc
+  LIB_DEPS ${lidar_target}
+  ENVIRONMENT GZ_IP=127.0.0.1
+)
+gz_build_tests(TYPE UNIT
+  SOURCES Camera_TEST.cc
+  LIB_DEPS ${camera_target}
+  ENVIRONMENT GZ_IP=127.0.0.1
+)
+gz_build_tests(TYPE UNIT
+  SOURCES ImuSensor_TEST.cc
+  LIB_DEPS ${imu_target}
+  ENVIRONMENT GZ_IP=127.0.0.1
+)
