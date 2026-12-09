@@ -54,6 +54,8 @@ if (DRI_TESTS)
       ${PROJECT_LIBRARY_TARGET_NAME}-thermal_camera
       ${PROJECT_LIBRARY_TARGET_NAME}-wide_angle_camera
       ${PROJECT_LIBRARY_TARGET_NAME}-dvl
+    ENVIRONMENT
+      GZ_IP=127.0.0.1
   )
 endif()
 
@@ -70,4 +72,6 @@ gz_build_tests(TYPE INTEGRATION
     ${PROJECT_LIBRARY_TARGET_NAME}-logical_camera
     ${PROJECT_LIBRARY_TARGET_NAME}-magnetometer
     ${PROJECT_LIBRARY_TARGET_NAME}-navsat
+  ENVIRONMENT
+    GZ_IP=127.0.0.1
 )
