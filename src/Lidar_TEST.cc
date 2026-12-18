@@ -14,6 +14,8 @@
  * limitations under the License.
  *
 */
+#include <mutex>
+
 #include <gtest/gtest.h>
 #include <sdf/sdf.hh>
 
@@ -294,6 +296,34 @@ TEST(Lidar_TEST, PreserveMissingReturns)
       2.0, 2.0, gz::math::INF_D, gz::math::INF_D}), ranges);
   EXPECT_DOUBLE_EQ(10.0, sensor.Retro(2));
   EXPECT_DOUBLE_EQ(0.0, sensor.Retro(4));
+}
+
+//////////////////////////////////////////////////
+TEST(Lidar_TEST, ClampResampledReadings)
+{
+  // Inspect the reading used by the point cloud before Range() clamps it.
+  class TestLidar : public gz::sensors::Lidar
+  {
+    public: using gz::sensors::Lidar::RangeAndIntensity;
+  };
+
+  for (const double resolution : {0.0, 0.5})
+  {
+    SCOPED_TRACE(resolution);
+    TestLidar sensor;
+    ASSERT_TRUE(sensor.Load(LidarToSDF("clamp", 30, "/clamp",
+        2, 1.5, -1, 1, 1, 1, 0, 0, resolution, 1, 5, 1234u, true, false)));
+    sensor.laserBuffer = new float[6]{0, 10, 0, 8, 20, 0};
+
+    ASSERT_EQ(3u, sensor.RangeCount());
+    std::lock_guard<std::mutex> lock(sensor.lidarMutex);
+    EXPECT_DOUBLE_EQ(1.0, sensor.RangeAndIntensity(0).first);
+    // Interpolate the raw rays before clamping the output.
+    const auto middle = sensor.RangeAndIntensity(1);
+    EXPECT_DOUBLE_EQ(4.0, middle.first);
+    EXPECT_DOUBLE_EQ(15.0, middle.second);
+    EXPECT_DOUBLE_EQ(5.0, sensor.RangeAndIntensity(2).first);
+  }
 }
 
 //////////////////////////////////////////////////

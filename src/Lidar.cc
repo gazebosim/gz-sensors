@@ -501,10 +501,15 @@ std::pair<double, double> Lidar::RangeAndIntensity(unsigned int _index) const
     const auto row = [&](unsigned int _row)
     {
       const size_t offset = static_cast<size_t>(_row) * rayWidth;
-      return Interpolate(ray(offset + x.lower), ray(offset + x.upper),
-          x.fraction);
+      const auto left = ray(offset + x.lower);
+      if (x.fraction == 0.0)
+        return left;
+      return Interpolate(left, ray(offset + x.upper), x.fraction);
     };
-    reading = Interpolate(row(y.lower), row(y.upper), y.fraction);
+    // A single-row scan always lands exactly on its source row.
+    reading = row(y.lower);
+    if (y.fraction != 0.0)
+      reading = Interpolate(reading, row(y.upper), y.fraction);
   }
   else
   {
@@ -517,8 +522,12 @@ std::pair<double, double> Lidar::RangeAndIntensity(unsigned int _index) const
   {
     const double steps = reading.first / resolution;
     if (std::isfinite(steps))
-      reading.first = this->Clamp(std::round(steps) * resolution);
+      reading.first = std::round(steps) * resolution;
   }
+
+  // Point clouds use this reading directly. Keep non-finite returns invalid.
+  if (std::isfinite(reading.first))
+    reading.first = this->Clamp(reading.first);
   return reading;
 }
 
