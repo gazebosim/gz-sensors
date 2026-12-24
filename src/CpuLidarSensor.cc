@@ -41,6 +41,8 @@
 #include "gz/sensors/SensorFactory.hh"
 #include "gz/sensors/SensorTypes.hh"
 
+#include "StoreUnaligned.hh"
+
 using namespace gz;
 using namespace sensors;
 
@@ -319,27 +321,27 @@ bool CpuLidarSensor::Update(
 
         int fieldIndex = 0;
 
-        *reinterpret_cast<float *>(msgBufferIndex +
-            this->dataPtr->pointMsg.field(fieldIndex++).offset()) =
-          static_cast<float>(p.X());
+        StoreUnaligned<float>(msgBufferIndex +
+            this->dataPtr->pointMsg.field(fieldIndex++).offset(),
+            static_cast<float>(p.X()));
 
-        *reinterpret_cast<float *>(msgBufferIndex +
-            this->dataPtr->pointMsg.field(fieldIndex++).offset()) =
-          static_cast<float>(p.Y());
+        StoreUnaligned<float>(msgBufferIndex +
+            this->dataPtr->pointMsg.field(fieldIndex++).offset(),
+            static_cast<float>(p.Y()));
 
-        *reinterpret_cast<float *>(msgBufferIndex +
-            this->dataPtr->pointMsg.field(fieldIndex++).offset()) =
-          static_cast<float>(p.Z());
+        StoreUnaligned<float>(msgBufferIndex +
+            this->dataPtr->pointMsg.field(fieldIndex++).offset(),
+            static_cast<float>(p.Z()));
 
-        *reinterpret_cast<float *>(msgBufferIndex +
-            this->dataPtr->pointMsg.field(fieldIndex++).offset()) =
-          static_cast<float>(
-            index < static_cast<int>(this->dataPtr->intensities.size()) ?
-            this->dataPtr->intensities[index] : 0.0);
+        StoreUnaligned<float>(msgBufferIndex +
+            this->dataPtr->pointMsg.field(fieldIndex++).offset(),
+            static_cast<float>(
+              index < static_cast<int>(this->dataPtr->intensities.size()) ?
+              this->dataPtr->intensities[index] : 0.0));
 
-        *reinterpret_cast<uint16_t *>(msgBufferIndex +
-            this->dataPtr->pointMsg.field(fieldIndex++).offset()) =
-          static_cast<uint16_t>(j);
+        StoreUnaligned<uint16_t>(msgBufferIndex +
+            this->dataPtr->pointMsg.field(fieldIndex++).offset(),
+            static_cast<uint16_t>(j));
 
         msgBufferIndex += this->dataPtr->pointMsg.point_step();
       }

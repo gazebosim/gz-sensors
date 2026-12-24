@@ -77,6 +77,7 @@ core_sources = [
     "src/Sensor.cc",
     "src/SensorFactory.cc",
     "src/SensorTypes.cc",
+    "src/StoreUnaligned.hh",
     "src/Util.cc",
 ]
 

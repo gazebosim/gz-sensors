@@ -14,8 +14,6 @@
  * limitations under the License.
  *
 */
-#include <cstring>
-
 #if defined(_MSC_VER)
   #pragma warning(push)
   #pragma warning(disable: 4005)
@@ -35,19 +33,9 @@
 #include "gz/sensors/GpuLidarSensor.hh"
 #include "gz/sensors/SensorFactory.hh"
 
-using namespace gz::sensors;
+#include "StoreUnaligned.hh"
 
-namespace
-{
-/// \brief Write a value into the point cloud buffer. The points are packed
-/// (not memory aligned), so a field may sit at any address: a plain store
-/// through a cast pointer would be undefined behaviour there.
-template <typename T>
-void StoreUnaligned(char *_dst, T _value)
-{
-  std::memcpy(_dst, &_value, sizeof(T));
-}
-}  // namespace
+using namespace gz::sensors;
 
 /// \brief Private data for the GpuLidar class
 class gz::sensors::GpuLidarSensor::Implementation
