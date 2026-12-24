@@ -88,6 +88,16 @@ namespace gz
       /// \brief Force the sensor to generate data
       /// \param[in] _now The current time
       /// \return true if the update was successfull
+      /// \brief Experimental (GZ_PIPELINED_READBACK): render now if the
+      /// sensor is due at _now and has image subscribers, so that
+      /// Update(_now) only copies and publishes the frame. A caller renders
+      /// every due camera this way first, so the GPU copies one frame while
+      /// the next camera renders.
+      /// \param[in] _now Simulation time the next Update() is for
+      /// \return True if it rendered
+      public: bool PrepareRender(
+          const std::chrono::steady_clock::duration &_now);
+
       public: virtual bool Update(
         const std::chrono::steady_clock::duration &_now) override;
 
