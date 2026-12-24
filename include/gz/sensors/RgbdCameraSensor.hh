@@ -73,6 +73,15 @@ namespace gz
       public: virtual bool Update(
         const std::chrono::steady_clock::duration &_now) override;
 
+      /// \brief Experimental (GZ_PIPELINED_READBACK): render the depth
+      /// camera now if the sensor is due at _now and has subscribers, and
+      /// start its readback, so that Update(_now) only maps, copies and
+      /// publishes the frame.
+      /// \param[in] _now Simulation time the next Update() is for
+      /// \return True if it rendered
+      public: virtual bool PrepareRender(
+        const std::chrono::steady_clock::duration &_now) override;
+
       /// \brief Set the rendering scene.
       /// \param[in] _scene Pointer to the scene
       public: virtual void SetScene(

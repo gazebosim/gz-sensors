@@ -95,7 +95,7 @@ namespace gz
       /// the next camera renders.
       /// \param[in] _now Simulation time the next Update() is for
       /// \return True if it rendered
-      public: bool PrepareRender(
+      public: virtual bool PrepareRender(
           const std::chrono::steady_clock::duration &_now);
 
       public: virtual bool Update(
