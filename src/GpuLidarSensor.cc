@@ -14,6 +14,8 @@
  * limitations under the License.
  *
 */
+#include <cstring>
+
 #if defined(_MSC_VER)
   #pragma warning(push)
   #pragma warning(disable: 4005)
@@ -34,6 +36,18 @@
 #include "gz/sensors/SensorFactory.hh"
 
 using namespace gz::sensors;
+
+namespace
+{
+/// \brief Write a value into the point cloud buffer. The points are packed
+/// (not memory aligned), so a field may sit at any address: a plain store
+/// through a cast pointer would be undefined behaviour there.
+template <typename T>
+void StoreUnaligned(char *_dst, T _value)
+{
+  std::memcpy(_dst, &_value, sizeof(T));
+}
+}  // namespace
 
 /// \brief Private data for the GpuLidar class
 class gz::sensors::GpuLidarSensor::Implementation
@@ -396,25 +410,27 @@ void GpuLidarSensor::Implementation::FillPointCloudMsg(
 
       // Convert spherical coordinates to Cartesian for pointcloud
       // See https://en.wikipedia.org/wiki/Spherical_coordinate_system
-      *reinterpret_cast<float *>(msgBufferIndex +
-          this->pointMsg.field(fieldIndex++).offset()) =
-        depth * std::cos(inclination) * std::cos(azimuth);
+      StoreUnaligned<float>(msgBufferIndex +
+          this->pointMsg.field(fieldIndex++).offset(),
+          depth * std::cos(inclination) * std::cos(azimuth));
 
-      *reinterpret_cast<float *>(msgBufferIndex +
-          this->pointMsg.field(fieldIndex++).offset()) =
-        depth * std::cos(inclination) * std::sin(azimuth);
+      StoreUnaligned<float>(msgBufferIndex +
+          this->pointMsg.field(fieldIndex++).offset(),
+          depth * std::cos(inclination) * std::sin(azimuth));
 
-      *reinterpret_cast<float *>(msgBufferIndex +
-          this->pointMsg.field(fieldIndex++).offset()) =
-        depth * std::sin(inclination);
+      StoreUnaligned<float>(msgBufferIndex +
+          this->pointMsg.field(fieldIndex++).offset(),
+          depth * std::sin(inclination));
 
       // Intensity
-      *reinterpret_cast<float *>(msgBufferIndex +
-          this->pointMsg.field(fieldIndex++).offset()) = intensity;
+      StoreUnaligned<float>(msgBufferIndex +
+          this->pointMsg.field(fieldIndex++).offset(),
+          intensity);
 
       // Ring
-      *reinterpret_cast<uint16_t *>(msgBufferIndex +
-          this->pointMsg.field(fieldIndex++).offset()) = ring;
+      StoreUnaligned<uint16_t>(msgBufferIndex +
+          this->pointMsg.field(fieldIndex++).offset(),
+          ring);
 
       // Move the index to the next point.
       msgBufferIndex += this->pointMsg.point_step();
