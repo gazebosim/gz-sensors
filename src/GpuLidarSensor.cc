@@ -33,6 +33,8 @@
 #include "gz/sensors/GpuLidarSensor.hh"
 #include "gz/sensors/SensorFactory.hh"
 
+#include "StoreUnaligned.hh"
+
 using namespace gz::sensors;
 
 /// \brief Private data for the GpuLidar class
@@ -396,25 +398,27 @@ void GpuLidarSensor::Implementation::FillPointCloudMsg(
 
       // Convert spherical coordinates to Cartesian for pointcloud
       // See https://en.wikipedia.org/wiki/Spherical_coordinate_system
-      *reinterpret_cast<float *>(msgBufferIndex +
-          this->pointMsg.field(fieldIndex++).offset()) =
-        depth * std::cos(inclination) * std::cos(azimuth);
+      StoreUnaligned<float>(msgBufferIndex +
+          this->pointMsg.field(fieldIndex++).offset(),
+          depth * std::cos(inclination) * std::cos(azimuth));
 
-      *reinterpret_cast<float *>(msgBufferIndex +
-          this->pointMsg.field(fieldIndex++).offset()) =
-        depth * std::cos(inclination) * std::sin(azimuth);
+      StoreUnaligned<float>(msgBufferIndex +
+          this->pointMsg.field(fieldIndex++).offset(),
+          depth * std::cos(inclination) * std::sin(azimuth));
 
-      *reinterpret_cast<float *>(msgBufferIndex +
-          this->pointMsg.field(fieldIndex++).offset()) =
-        depth * std::sin(inclination);
+      StoreUnaligned<float>(msgBufferIndex +
+          this->pointMsg.field(fieldIndex++).offset(),
+          depth * std::sin(inclination));
 
       // Intensity
-      *reinterpret_cast<float *>(msgBufferIndex +
-          this->pointMsg.field(fieldIndex++).offset()) = intensity;
+      StoreUnaligned<float>(msgBufferIndex +
+          this->pointMsg.field(fieldIndex++).offset(),
+          intensity);
 
       // Ring
-      *reinterpret_cast<uint16_t *>(msgBufferIndex +
-          this->pointMsg.field(fieldIndex++).offset()) = ring;
+      StoreUnaligned<uint16_t>(msgBufferIndex +
+          this->pointMsg.field(fieldIndex++).offset(),
+          ring);
 
       // Move the index to the next point.
       msgBufferIndex += this->pointMsg.point_step();

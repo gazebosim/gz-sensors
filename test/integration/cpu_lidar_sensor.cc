@@ -17,6 +17,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <limits>
 #include <sstream>
 #include <string>
@@ -473,8 +474,8 @@ TEST_F(CpuLidarSensorTest, PublishPointCloud)
   for (uint32_t i = 0; i < msg.width(); ++i)
   {
     const char *base = msg.data().data() + i * msg.point_step();
-    float intensity =
-      *reinterpret_cast<const float *>(base + intensityOffset);
+    float intensity;
+    std::memcpy(&intensity, base + intensityOffset, sizeof(intensity));
     publishedIntensities.push_back(intensity);
   }
   EXPECT_NEAR(0.2f, publishedIntensities[0], 1e-6);
