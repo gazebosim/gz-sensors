@@ -79,8 +79,10 @@ namespace gz
       /// publishes the frame.
       /// \param[in] _now Simulation time the next Update() is for
       /// \return True if it rendered
-      public: virtual bool PrepareRender(
-        const std::chrono::steady_clock::duration &_now) override;
+      /// Not virtual, to keep CameraSensor's vtable: a caller casts to
+      /// RgbdCameraSensor first.
+      public: bool PrepareRender(
+        const std::chrono::steady_clock::duration &_now);
 
       /// \brief Set the rendering scene.
       /// \param[in] _scene Pointer to the scene
