@@ -42,7 +42,8 @@ class gz::sensors::GpuLidarSensor::Implementation
 {
   /// \brief Fill the point cloud packed message
   /// \param[in] _lidar Sensor providing the output scan.
-  public: void FillPointCloudMsg(const GpuLidarSensor &_lidar);
+  /// \return True if a lidar frame was available.
+  public: bool FillPointCloudMsg(const GpuLidarSensor &_lidar);
 
   /// \brief Rendering camera
   public: gz::rendering::GpuRaysPtr gpuRays;
@@ -291,7 +292,8 @@ bool GpuLidarSensor::Update(const std::chrono::steady_clock::duration &_now)
 
   this->PublishLidarScan(_now);
 
-  if (this->laserBuffer && this->dataPtr->pointPub.HasConnections())
+  if (this->dataPtr->pointPub.HasConnections() &&
+      this->dataPtr->FillPointCloudMsg(*this))
   {
     // Set the time stamp
     *this->dataPtr->pointMsg.mutable_header()->mutable_stamp() =
@@ -309,8 +311,6 @@ bool GpuLidarSensor::Update(const std::chrono::steady_clock::duration &_now)
               this->FrameId());
       }
     }
-
-    this->dataPtr->FillPointCloudMsg(*this);
 
     {
       this->AddSequence(this->dataPtr->pointMsg.mutable_header());
@@ -363,13 +363,16 @@ bool GpuLidarSensor::HasConnections() const
 }
 
 //////////////////////////////////////////////////
-void GpuLidarSensor::Implementation::FillPointCloudMsg(
+bool GpuLidarSensor::Implementation::FillPointCloudMsg(
     const GpuLidarSensor &_lidar)
 {
   GZ_PROFILE("GpuLidarSensorPrivate::FillPointCloudMsg");
-  uint32_t width = this->pointMsg.width();
-  uint32_t height = this->pointMsg.height();
   std::lock_guard<std::mutex> lock(_lidar.lidarMutex);
+  if (!_lidar.laserBuffer)
+    return false;
+
+  const uint32_t width = this->pointMsg.width();
+  const uint32_t height = this->pointMsg.height();
   const float angleStep = _lidar.AngleResolution();
   const float verticalAngleStep = _lidar.VerticalAngleResolution();
 
@@ -378,8 +381,7 @@ void GpuLidarSensor::Implementation::FillPointCloudMsg(
   float inclination = this->gpuRays->VerticalAngleMin().Radian();
 
   std::string *msgBuffer = this->pointMsg.mutable_data();
-  msgBuffer->resize(this->pointMsg.row_step() *
-      this->pointMsg.height());
+  msgBuffer->resize(this->pointMsg.row_step() * height);
   char *msgBufferIndex = msgBuffer->data();
   // Set Pointcloud as dense. Change if invalid points are found.
   bool isDense { true };
@@ -430,4 +432,5 @@ void GpuLidarSensor::Implementation::FillPointCloudMsg(
     inclination += verticalAngleStep;
   }
   this->pointMsg.set_is_dense(isDense);
+  return true;
 }

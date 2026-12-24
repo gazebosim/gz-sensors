@@ -502,13 +502,13 @@ std::pair<double, double> Lidar::RangeAndIntensity(unsigned int _index) const
     {
       const size_t offset = static_cast<size_t>(_row) * rayWidth;
       const auto left = ray(offset + x.lower);
-      if (x.fraction == 0.0)
-        return left;
-      return Interpolate(left, ray(offset + x.upper), x.fraction);
+      if (x.fraction > 0.0)
+        return Interpolate(left, ray(offset + x.upper), x.fraction);
+      return left;
     };
     // A single-row scan always lands exactly on its source row.
     reading = row(y.lower);
-    if (y.fraction != 0.0)
+    if (y.fraction > 0.0)
       reading = Interpolate(reading, row(y.upper), y.fraction);
   }
   else

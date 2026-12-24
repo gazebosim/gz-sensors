@@ -38,6 +38,14 @@ release will remove the deprecated code.
    when those are not set. In 10.X they returned the `<camera><clip>`
    distances. Use `DepthCamera()->NearClipPlane()` and `FarClipPlane()` to
    get the frustum clip planes.
+1. **GpuLidarSensor** now applies the horizontal and vertical scan
+   `<resolution>` values to the scan and point cloud dimensions. For example,
+   two samples per axis with a resolution of 1.5 on both axes now produce
+   a 3 by 3 grid instead of 2 by 2. The raw GPU frame is unchanged.
+   A positive `<range><resolution>` rounds finite ranges to the nearest
+   multiple of that value after interpolation and before clamping. To keep
+   one reading per ray without rounding, set both scan resolutions to 1
+   and the range resolution to 0.
 
 
 ## Gazebo Sensors 6.X to 7.X
