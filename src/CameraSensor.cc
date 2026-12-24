@@ -126,6 +126,13 @@ class gz::sensors::CameraSensor::Implementation
 
   /// \brief Flag to indicate if sensor is generating data
   public: bool generatingData = false;
+
+  /// \brief True if PrepareRender() rendered for preRenderedAt and
+  /// Update() hasn't used that frame yet.
+  public: bool preRendered = false;
+
+  /// \brief Simulation time PrepareRender() rendered for.
+  public: std::chrono::steady_clock::duration preRenderedAt{0};
 };
 
 //////////////////////////////////////////////////
@@ -397,6 +404,28 @@ void CameraSensor::SetScene(gz::rendering::ScenePtr _scene)
 }
 
 //////////////////////////////////////////////////
+bool CameraSensor::PrepareRender(
+    const std::chrono::steady_clock::duration &_now)
+{
+  if (!this->dataPtr->initialized || !this->dataPtr->camera ||
+      this->IsTriggered() || !this->IsActive())
+  {
+    return false;
+  }
+  if (this->UpdateRate() > 0 && _now < this->NextDataUpdateTime())
+    return false;
+
+  std::lock_guard<std::mutex> lock(this->dataPtr->mutex);
+  if (!this->HasImageConnections() && !this->dataPtr->saveImage)
+    return false;
+
+  this->Render();
+  this->dataPtr->preRendered = true;
+  this->dataPtr->preRenderedAt = _now;
+  return true;
+}
+
+//////////////////////////////////////////////////
 bool CameraSensor::Update(const std::chrono::steady_clock::duration &_now)
 {
   GZ_PROFILE("CameraSensor::Update");
@@ -445,8 +474,10 @@ bool CameraSensor::Update(const std::chrono::steady_clock::duration &_now)
 
   if (this->HasImageConnections() || this->dataPtr->saveImage)
   {
-    // generate sensor data
-    this->Render();
+    // generate sensor data, unless PrepareRender() already did for _now
+    if (!this->dataPtr->preRendered || this->dataPtr->preRenderedAt != _now)
+      this->Render();
+    this->dataPtr->preRendered = false;
     unsigned char *data = nullptr;
     {
       GZ_PROFILE("CameraSensor::Update Copy image");

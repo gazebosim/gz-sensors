@@ -84,6 +84,17 @@ class gz::sensors::RgbdCameraSensor::Implementation
   /// \brief Rendering camera
   public: gz::rendering::DepthCameraPtr depthCamera;
 
+  /// \brief Connect to or disconnect from the depth camera's point cloud,
+  /// which also carries the color image, as subscribers come and go.
+  public: void UpdatePointCloudConnection(RgbdCameraSensor *_sensor);
+
+  /// \brief True if PrepareRender() rendered for preRenderedAt and Update()
+  /// hasn't used it yet.
+  public: bool preRendered = false;
+
+  /// \brief Simulation time PrepareRender() rendered for.
+  public: std::chrono::steady_clock::duration preRenderedAt{0};
+
   /// \brief Depth data buffer.
   public: float *depthBuffer = nullptr;
 
@@ -440,6 +451,53 @@ void RgbdCameraSensor::Implementation::OnNewRgbPointCloud(const float *_scan,
 }
 
 //////////////////////////////////////////////////
+void RgbdCameraSensor::Implementation::UpdatePointCloudConnection(
+    RgbdCameraSensor *_sensor)
+{
+  if ((_sensor->HasPointConnections() || _sensor->HasColorConnections()) &&
+      !this->pointCloudConnection)
+  {
+    this->pointCloudConnection =
+        this->depthCamera->ConnectNewRgbPointCloud(
+        std::bind(&RgbdCameraSensor::Implementation::OnNewRgbPointCloud,
+        this,
+        std::placeholders::_1, std::placeholders::_2, std::placeholders::_3,
+        std::placeholders::_4, std::placeholders::_5));
+  }
+  else if (!_sensor->HasPointConnections() &&
+      !_sensor->HasColorConnections() && this->pointCloudConnection)
+  {
+    this->pointCloudConnection.reset();
+  }
+}
+
+//////////////////////////////////////////////////
+bool RgbdCameraSensor::PrepareRender(
+    const std::chrono::steady_clock::duration &_now)
+{
+  if (!this->dataPtr->initialized || !this->dataPtr->depthCamera ||
+      this->IsTriggered() || !this->IsActive())
+  {
+    return false;
+  }
+  if (this->UpdateRate() > 0 && _now < this->NextDataUpdateTime())
+    return false;
+  if (!this->HasColorConnections() && !this->HasDepthConnections() &&
+      !this->HasPointConnections())
+  {
+    return false;
+  }
+
+  // Connected before rendering: whether the depth camera renders the color
+  // pass depends on it
+  this->dataPtr->UpdatePointCloudConnection(this);
+  this->dataPtr->depthCamera->Render();
+  this->dataPtr->preRendered = true;
+  this->dataPtr->preRenderedAt = _now;
+  return true;
+}
+
+//////////////////////////////////////////////////
 bool RgbdCameraSensor::Update(const std::chrono::steady_clock::duration &_now)
 {
   GZ_PROFILE("RgbdCameraSensor::Update");
@@ -468,27 +526,18 @@ bool RgbdCameraSensor::Update(const std::chrono::steady_clock::duration &_now)
     return false;
   }
 
-  if ((this->HasPointConnections() || HasColorConnections()) &&
-      !this->dataPtr->pointCloudConnection)
-  {
-    this->dataPtr->pointCloudConnection =
-        this->dataPtr->depthCamera->ConnectNewRgbPointCloud(
-        std::bind(&RgbdCameraSensor::Implementation::OnNewRgbPointCloud,
-        this->dataPtr.get(),
-        std::placeholders::_1, std::placeholders::_2, std::placeholders::_3,
-        std::placeholders::_4, std::placeholders::_5));
-  }
-  else if (!this->HasPointConnections() && !this->HasColorConnections() &&
-      this->dataPtr->pointCloudConnection)
-  {
-    this->dataPtr->pointCloudConnection.reset();
-  }
+  this->dataPtr->UpdatePointCloudConnection(this);
 
   unsigned int width = this->dataPtr->depthCamera->ImageWidth();
   unsigned int height = this->dataPtr->depthCamera->ImageHeight();
 
-  // generate sensor data
-  this->Render();
+  // generate sensor data, unless PrepareRender() already rendered for _now:
+  // then only wait for its readback and fill the buffers
+  if (this->dataPtr->preRendered && this->dataPtr->preRenderedAt == _now)
+    this->dataPtr->depthCamera->PostRender();
+  else
+    this->Render();
+  this->dataPtr->preRendered = false;
 
   // create and publish the depth message
   if (this->HasDepthConnections())
