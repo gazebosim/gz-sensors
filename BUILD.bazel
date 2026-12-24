@@ -77,7 +77,6 @@ core_sources = [
     "src/Sensor.cc",
     "src/SensorFactory.cc",
     "src/SensorTypes.cc",
-    "src/StoreUnaligned.hh",
     "src/Util.cc",
 ]
 
@@ -249,7 +248,10 @@ cc_test(
 
 gz_sensor_library(
     name = "cpu_lidar",
-    srcs = ["src/CpuLidarSensor.cc"],
+    srcs = [
+        "src/CpuLidarSensor.cc",
+        "src/StoreUnaligned.hh",
+    ],
     hdrs = ["include/gz/sensors/CpuLidarSensor.hh"],
     includes = ["include"],
     visibility = ["//visibility:public"],
@@ -335,7 +337,10 @@ gz_sensor_library(
 
 gz_sensor_library(
     name = "gpu_lidar",
-    srcs = ["src/GpuLidarSensor.cc"],
+    srcs = [
+        "src/GpuLidarSensor.cc",
+        "src/StoreUnaligned.hh",
+    ],
     hdrs = ["include/gz/sensors/GpuLidarSensor.hh"],
     includes = ["include"],
     visibility = ["//visibility:public"],
