@@ -121,7 +121,7 @@ namespace gz
       /// \return True if there are subscribers, false otherwise
       public: virtual bool HasConnections() const override;
 
-      /// \brief Connect function pointer to internal GpuRays callback
+      /// \brief Connect to the raw GPU rays before noise and scan resampling.
       /// \return gz::common::Connection pointer
       public: virtual gz::common::ConnectionPtr ConnectNewLidarFrame(
           std::function<void(const float *_scan, unsigned int _width,
