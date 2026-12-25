@@ -625,6 +625,12 @@ namespace gz
     {
       this->dataPtr->depthConnection.reset();
       this->dataPtr->sceneChangeConnection.reset();
+
+      // The image camera isn't one of the rendering sensors that
+      // ~RenderingSensor() destroys
+      auto scene = this->Scene();
+      if (this->dataPtr->imageSensor && scene && scene->IsInitialized())
+        scene->DestroySensor(this->dataPtr->imageSensor);
     }
 
     //////////////////////////////////////////////////
@@ -1218,7 +1224,11 @@ namespace gz
       this->imageSensor->SetHFOV(beamsSphericalFootprint.XSize());
       this->imageSensor->SetVisibilityMask(~GZ_VISIBILITY_GUI);
 
-      _sensor->AddSensor(this->imageSensor);
+      // Not added to the sensor's rendering sensors: its pixels are never
+      // read. It only projects the beam targets into its image and picks
+      // the visuals at them (PostUpdate()), and VisualAt() renders on its
+      // own. RenderingSensors() still returns it, so that it is attached to
+      // the scene with the depth sensor; the destructor destroys it.
 
       this->depthConnection =
           this->depthSensor->ConnectNewGpuRaysFrame(
