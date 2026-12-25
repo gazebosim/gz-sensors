@@ -272,6 +272,25 @@ TEST_P(DopplerVelocityLogTest, CreateSensor)
 }
 
 /////////////////////////////////////////////////
+TEST_P(DopplerVelocityLogTest, RemoveSensorDestroysItsRenderingSensors)
+{
+  const unsigned int sensorCount = this->scene->SensorCount();
+
+  const DVLConfig config{};
+  auto *sensor = this->manager.
+      CreateSensor<DopplerVelocityLog>(MakeDVLSdf(config));
+  ASSERT_NE(nullptr, sensor);
+  sensor->SetScene(this->scene);
+  const auto renderingSensors = sensor->RenderingSensors();
+  EXPECT_EQ(sensorCount + renderingSensors.size(),
+            this->scene->SensorCount());
+
+  // Every rendering sensor goes with the DVL, rendered or not
+  EXPECT_TRUE(this->manager.Remove(sensor->Id()));
+  EXPECT_EQ(sensorCount, this->scene->SensorCount());
+}
+
+/////////////////////////////////////////////////
 TEST_P(DopplerVelocityLogTest, BottomTrackingWhileStatic)
 {
   // Add DVL sensor
