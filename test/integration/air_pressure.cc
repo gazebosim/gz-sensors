@@ -220,7 +220,8 @@ TEST_F(AirPressureSensorTest, SensorReadings)
   EXPECT_EQ(1, msg.header().stamp().sec());
   EXPECT_EQ(0, msg.header().stamp().nsec());
   EXPECT_FALSE(gz::math::equal(101288.9657925308, msgNoise.pressure()));
-  EXPECT_DOUBLE_EQ(sqrt(0.2), msgNoise.variance());
+  // A pressure standard deviation of 0.2 Pa gives a variance of 0.04 Pa^2.
+  EXPECT_DOUBLE_EQ(0.04, msgNoise.variance());
 }
 
 /////////////////////////////////////////////////

@@ -192,10 +192,11 @@ bool AirPressureSensor::Update(
     if (this->dataPtr->noises[AIR_PRESSURE_NOISE_PASCALS]->Type() ==
         NoiseType::GAUSSIAN)
     {
-     GaussianNoiseModelPtr gaussian =
-       std::dynamic_pointer_cast<GaussianNoiseModel>(
-           this->dataPtr->noises[AIR_PRESSURE_NOISE_PASCALS]);
-      msg.set_variance(sqrt(gaussian->StdDev()));
+      GaussianNoiseModelPtr gaussian =
+        std::dynamic_pointer_cast<GaussianNoiseModel>(
+            this->dataPtr->noises[AIR_PRESSURE_NOISE_PASCALS]);
+      const double stdDev = gaussian->StdDev();
+      msg.set_variance(stdDev * stdDev);
     }
   }
 
