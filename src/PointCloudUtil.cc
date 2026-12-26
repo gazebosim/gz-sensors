@@ -17,10 +17,49 @@
 
 #include "PointCloudUtil.hh"
 
+#include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <string>
 
 using namespace gz;
 using namespace sensors;
+
+namespace
+{
+/// \brief Where the x, y, z and colour fields of a point go, read once from
+/// a message whose first four fields are x, y, z and rgb.
+struct PointLayout
+{
+  explicit PointLayout(const msgs::PointCloudPacked &_msg)
+    : x(_msg.field(0).offset()), y(_msg.field(1).offset()),
+      z(_msg.field(2).offset()), rgb(_msg.field(3).offset()),
+      pointStep(_msg.point_step()), bigEndian(_msg.is_bigendian())
+  {
+  }
+
+  /// \brief Write one point at _out, the start of its point_step bytes.
+  void Write(char *_out, float _x, float _y, float _z,
+             uint8_t _r, uint8_t _g, uint8_t _b) const
+  {
+    // memcpy: the fields need not be aligned for a float store.
+    std::memcpy(_out + this->x, &_x, sizeof(float));
+    std::memcpy(_out + this->y, &_y, sizeof(float));
+    std::memcpy(_out + this->z, &_z, sizeof(float));
+    // Put image color data for each point, check endianess first.
+    _out[this->rgb + 0] = static_cast<char>(this->bigEndian ? _r : _b);
+    _out[this->rgb + 1] = static_cast<char>(_g);
+    _out[this->rgb + 2] = static_cast<char>(this->bigEndian ? _b : _r);
+  }
+
+  std::size_t x;
+  std::size_t y;
+  std::size_t z;
+  std::size_t rgb;
+  std::size_t pointStep;
+  bool bigEndian;
+};
+}  // namespace
 
 //////////////////////////////////////////////////
 void PointCloudUtil::FillMsg(msgs::PointCloudPacked &_msg,
@@ -101,65 +140,28 @@ void PointCloudUtil::FillMsg(msgs::PointCloudPacked &_msg,
 void PointCloudUtil::FillMsg(msgs::PointCloudPacked &_msg,
     const float *_xyzData, const unsigned char *_imageData) const
 {
-  uint32_t width = _msg.width();
-  uint32_t height = _msg.height();
+  const std::size_t count =
+      static_cast<std::size_t>(_msg.width()) * _msg.height();
 
   std::string *msgBuffer = _msg.mutable_data();
   msgBuffer->resize(_msg.row_step() * _msg.height());
-  char *msgBufferIndex = msgBuffer->data();
+  char *out = msgBuffer->data();
+
+  // The field offsets and the byte order are the same for every point: read
+  // them from the message once, not per point.
+  const PointLayout layout(_msg);
 
   // Set Pointcloud as dense. Change if invalid points are found.
   bool isDense { true };
 
-  // Iterate over scan and populate point cloud
-  for (uint32_t j = 0; j < height; ++j)
+  for (std::size_t k = 0; k < count; ++k)
   {
-    int step = j*width*3;
-    for (uint32_t i = 0; i < width; ++i)
-    {
-      int index = step + i*3;
-      float x = _xyzData[index];
-      float y = _xyzData[index + 1];
-      float z = _xyzData[index + 2];
-
-      // Validate Depth/Radius and update pointcloud density flag
-      if (isDense)
-      {
-        isDense = !(gz::math::isnan(x) || std::isinf(x) ||
-                    gz::math::isnan(y) || std::isinf(y) ||
-                    gz::math::isnan(z) || std::isinf(z));
-      }
-
-      int fieldIndex = 0;
-      *reinterpret_cast<float*>(msgBufferIndex +
-          _msg.field(fieldIndex++).offset()) = x;
-      *reinterpret_cast<float*>(msgBufferIndex +
-          _msg.field(fieldIndex++).offset()) = y;
-      *reinterpret_cast<float*>(msgBufferIndex +
-          _msg.field(fieldIndex++).offset()) = z;
-
-      uint8_t r = static_cast<uint8_t>(_imageData[index]);
-      uint8_t g = static_cast<uint8_t>(_imageData[index + 1]);
-      uint8_t b = static_cast<uint8_t>(_imageData[index + 2]);
-
-      int fieldOffset = _msg.field(fieldIndex).offset();
-      // Put image color data for each point, check endianess first.
-      if (_msg.is_bigendian())
-      {
-        *(msgBufferIndex + fieldOffset + 0) = r;
-        *(msgBufferIndex + fieldOffset + 1) = g;
-        *(msgBufferIndex + fieldOffset + 2) = b;
-      }
-      else
-      {
-        *(msgBufferIndex + fieldOffset + 0) = b;
-        *(msgBufferIndex + fieldOffset + 1) = g;
-        *(msgBufferIndex + fieldOffset + 2) = r;
-      }
-
-      // Add any padding
-      msgBufferIndex += _msg.point_step();
-    }
+    const float *xyz = _xyzData + 3 * k;
+    const unsigned char *rgb = _imageData + 3 * k;
+    isDense = isDense && std::isfinite(xyz[0]) && std::isfinite(xyz[1]) &&
+        std::isfinite(xyz[2]);
+    layout.Write(out, xyz[0], xyz[1], xyz[2], rgb[0], rgb[1], rgb[2]);
+    out += layout.pointStep;
   }
   _msg.set_is_dense(isDense);
 }
@@ -170,88 +172,56 @@ void PointCloudUtil::FillMsg(msgs::PointCloudPacked &_msg,
     unsigned char *_imageData,
     float *_xyzData) const
 {
-  uint32_t width = _msg.width();
-  uint32_t height = _msg.height();
+  const std::size_t count =
+      static_cast<std::size_t>(_msg.width()) * _msg.height();
 
   std::string *msgBuffer = _msg.mutable_data();
   msgBuffer->resize(_msg.row_step() * _msg.height());
-  char *msgBufferIndex = msgBuffer->data();
+  char *out = msgBuffer->data();
+
+  // The field offsets, the byte order and the buffers to fill are the same
+  // for every point: decide them once, not per point.
+  const PointLayout layout(_msg);
+  float *xyzOut = (_writeToBuffers && _xyzData) ? _xyzData : nullptr;
+  unsigned char *imageOut =
+      (_writeToBuffers && _imageData) ? _imageData : nullptr;
 
   // Set Pointcloud as dense. Change if invalid points are found.
   bool isDense { true };
 
-  // Iterate over scan and populate point cloud
-  for (uint32_t j = 0; j < height; ++j)
+  for (std::size_t k = 0; k < count; ++k)
   {
-    int pcStep = j*width*4;
-    int imgStep = j*width*3;
-    for (uint32_t i = 0; i < width; ++i)
+    const float *point = _pointCloudData + 4 * k;
+    const float x = point[0];
+    const float y = point[1];
+    const float z = point[2];
+    isDense = isDense && std::isfinite(x) && std::isfinite(y) &&
+        std::isfinite(z);
+
+    uint8_t r = 0u;
+    uint8_t g = 0u;
+    uint8_t b = 0u;
+    uint8_t a = 255u;
+    this->DecodeRGBAFromFloat(point[3], r, g, b, a);
+
+    layout.Write(out, x, y, z, r, g, b);
+    out += layout.pointStep;
+
+    if (xyzOut)
     {
-      int pcIndex = pcStep + i*4;
-      float x = _pointCloudData[pcIndex];
-      float y = _pointCloudData[pcIndex + 1];
-      float z = _pointCloudData[pcIndex + 2];
-      // Validate Depth/Radius and update pointcloud density flag
-      if (isDense)
-      {
-        isDense = !(gz::math::isnan(x) || std::isinf(x) ||
-                    gz::math::isnan(y) || std::isinf(y) ||
-                    gz::math::isnan(z) || std::isinf(z));
-      }
-
-      float rgba = _pointCloudData[pcIndex + 3];
-
-      int fieldIndex = 0;
-      *reinterpret_cast<float*>(msgBufferIndex +
-          _msg.field(fieldIndex++).offset()) = x;
-      *reinterpret_cast<float*>(msgBufferIndex +
-          _msg.field(fieldIndex++).offset()) = y;
-      *reinterpret_cast<float*>(msgBufferIndex +
-          _msg.field(fieldIndex++).offset()) = z;
-
-      uint8_t r = 0u;
-      uint8_t g = 0u;
-      uint8_t b = 0u;
-      uint8_t a = 255u;
-      this->DecodeRGBAFromFloat(rgba, r, g, b, a);
-
-      int fieldOffset = _msg.field(fieldIndex).offset();
-      // Put image color data for each point, check endianess first.
-      if (_msg.is_bigendian())
-      {
-        *(msgBufferIndex + fieldOffset + 0) = r;
-        *(msgBufferIndex + fieldOffset + 1) = g;
-        *(msgBufferIndex + fieldOffset + 2) = b;
-      }
-      else
-      {
-        *(msgBufferIndex + fieldOffset + 0) = b;
-        *(msgBufferIndex + fieldOffset + 1) = g;
-        *(msgBufferIndex + fieldOffset + 2) = r;
-      }
-
-      // Add any padding
-      msgBufferIndex += _msg.point_step();
-
-      // Fill buffers
-      int imgIndex = imgStep + i * 3;
-      if (_writeToBuffers && _xyzData)
-      {
-        _xyzData[imgIndex + 0] = x;
-        _xyzData[imgIndex + 1] = y;
-        _xyzData[imgIndex + 2] = z;
-      }
-      if (_writeToBuffers && _imageData)
-      {
-        _imageData[imgIndex + 0] = static_cast<unsigned char>(r);
-        _imageData[imgIndex + 1] = static_cast<unsigned char>(g);
-        _imageData[imgIndex + 2] = static_cast<unsigned char>(b);
-      }
+      xyzOut[3 * k + 0] = x;
+      xyzOut[3 * k + 1] = y;
+      xyzOut[3 * k + 2] = z;
+    }
+    if (imageOut)
+    {
+      imageOut[3 * k + 0] = r;
+      imageOut[3 * k + 1] = g;
+      imageOut[3 * k + 2] = b;
     }
   }
   _msg.set_is_dense(isDense);
 }
-
 
 //////////////////////////////////////////////////
 void PointCloudUtil::RGBFromPointCloud(unsigned char *_imageData,
@@ -305,9 +275,10 @@ void PointCloudUtil::XYZFromPointCloud(float *_xyzData,
 void PointCloudUtil::DecodeRGBAFromFloat(float _rgba,
   uint8_t &_r, uint8_t &_g, uint8_t &_b, uint8_t &_a) const
 {
-  uint32_t *rgba = reinterpret_cast<uint32_t *>(&_rgba);
-  _r = static_cast<uint8_t>(*rgba >> 24 & 0xFF);
-  _g = static_cast<uint8_t>(*rgba >> 16 & 0xFF);
-  _b = static_cast<uint8_t>(*rgba >> 8 & 0xFF);
-  _a = static_cast<uint8_t>(*rgba >> 0 & 0xFF);
+  uint32_t rgba;
+  std::memcpy(&rgba, &_rgba, sizeof(rgba));
+  _r = static_cast<uint8_t>(rgba >> 24 & 0xFF);
+  _g = static_cast<uint8_t>(rgba >> 16 & 0xFF);
+  _b = static_cast<uint8_t>(rgba >> 8 & 0xFF);
+  _a = static_cast<uint8_t>(rgba >> 0 & 0xFF);
 }

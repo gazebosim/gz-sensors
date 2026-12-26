@@ -23,6 +23,7 @@ set(rendering_sources
 
 set (gtest_sources
   Manager_TEST.cc
+  PointCloudUtil_TEST.cc
   Noise_TEST.cc
   Sensor_TEST.cc
   Util_TEST.cc
