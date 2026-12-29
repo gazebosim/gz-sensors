@@ -178,24 +178,7 @@ bool Sensor::Implementation::PopulateFromSDF(const sdf::Sensor &_sdf)
       return false;
   }
 
-  this->frameId = _sdf.FrameId();
-  if (this->frameId.empty())
-  {
-    sdf::ElementPtr element = _sdf.Element();
-    if (element)
-    {
-      if (element->HasElement("gz_frame_id"))
-      {
-        gzwarn << "//sensor/gz_frame_id is deprecated. "
-               << "Please use //sensor/frame_id instead. " << std::endl;
-        this->frameId = element->Get<std::string>("gz_frame_id");
-      }
-      else
-      {
-        this->frameId = this->name;
-      }
-    }
-  }
+  this->frameId = _sdf.FrameId().empty() ? this->name : _sdf.FrameId();
 
   // Try resolving the pose first, and only use the raw pose if that fails
   auto semPose = _sdf.SemanticPose();
