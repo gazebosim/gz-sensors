@@ -38,7 +38,9 @@ release will remove the deprecated code.
    when those are not set. In 10.X they returned the `<camera><clip>`
    distances. Use `DepthCamera()->NearClipPlane()` and `FarClipPlane()` to
    get the frustum clip planes.
-
+1. **Sensor**: The deprecated `<sensor><gz_frame_id>` element is no
+   longer supported. Use `<sensor><frame_id>` instead. If `<frame_id>`
+   is omitted or empty, the sensor name is used as the frame ID.
 
 ## Gazebo Sensors 6.X to 7.X
 
