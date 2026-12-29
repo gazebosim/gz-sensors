@@ -22,6 +22,7 @@
 #include <gz/msgs/annotated_oriented_3d_box.pb.h>
 #include <gz/msgs/annotated_oriented_3d_box_v.pb.h>
 #include <gz/msgs/camera_info.pb.h>
+#include <gz/msgs/image.pb.h>
 
 #include <gz/common/Filesystem.hh>
 #include <gz/sensors/Manager.hh>
@@ -50,7 +51,9 @@ class BoundingBoxCameraSensorTest: public testing::Test,
   public: void CustomCameraInfoTopic(const std::string &_renderEngine);
 
   // Create a BoundingBox Camera sensor and verify a custom frame ID
-  public: void CustomFrameId(const std::string &_renderEngine);
+  public: template <typename BoxMessage>
+  void CustomFrameId(const std::string &_renderEngine,
+      const std::string &_boxType);
 
 };
 
@@ -279,7 +282,14 @@ void BoundingBoxCameraSensorTest::BoxesWithBuiltinSDF(
   // Update once to create image
   mgr.RunOnce(std::chrono::steady_clock::duration::zero());
 
-  EXPECT_TRUE(helper.WaitForMessage()) << helper;
+  ASSERT_TRUE(helper.WaitForMessage()) << helper;
+  EXPECT_EQ(sensor->Name(), sensor->FrameId());
+  const auto boxMsg = helper.Message();
+  ASSERT_TRUE(boxMsg.has_header());
+  ASSERT_LT(0, boxMsg.header().data_size());
+  EXPECT_EQ("frame_id", boxMsg.header().data(0).key());
+  ASSERT_EQ(1, boxMsg.header().data(0).value_size());
+  EXPECT_EQ(sensor->Name(), boxMsg.header().data(0).value(0));
 
   // subscribe to the BoundingBox camera topic
   transport::Node node;
@@ -442,7 +452,14 @@ void BoundingBoxCameraSensorTest::Boxes3DWithBuiltinSDF(
   // Update once to create image
   mgr.RunOnce(std::chrono::steady_clock::duration::zero());
 
-  EXPECT_TRUE(helper.WaitForMessage()) << helper;
+  ASSERT_TRUE(helper.WaitForMessage()) << helper;
+  EXPECT_EQ(sensor->Name(), sensor->FrameId());
+  const auto boxMsg = helper.Message();
+  ASSERT_TRUE(boxMsg.has_header());
+  ASSERT_LT(0, boxMsg.header().data_size());
+  EXPECT_EQ("frame_id", boxMsg.header().data(0).key());
+  ASSERT_EQ(1, boxMsg.header().data(0).value_size());
+  EXPECT_EQ(sensor->Name(), boxMsg.header().data(0).value(0));
 
   // subscribe to the BoundingBox camera topic
   transport::Node node;
@@ -571,8 +588,9 @@ TEST_P(BoundingBoxCameraSensorTest, CustomCameraInfoTopic)
 }
 
 //////////////////////////////////////////////////
+template <typename BoxMessage>
 void BoundingBoxCameraSensorTest::CustomFrameId(
-    const std::string &_renderEngine)
+    const std::string &_renderEngine, const std::string &_boxType)
 {
   if (_renderEngine != "ogre2")
   {
@@ -603,6 +621,11 @@ void BoundingBoxCameraSensorTest::CustomFrameId(
   auto sensorPtr = linkPtr->GetElement("sensor");
   ASSERT_NE(nullptr, sensorPtr);
 
+  // Select the message type before the sensor creates its publisher.
+  ASSERT_TRUE(sensorPtr->HasElement("camera"));
+  sensorPtr->GetElement("camera")->GetElement("box_type")
+      ->Set<std::string>(_boxType);
+
   // Setup gz-rendering with an empty scene.
   auto *engine = gz::rendering::engine(_renderEngine);
   if (!engine)
@@ -619,20 +642,41 @@ void BoundingBoxCameraSensorTest::CustomFrameId(
   ASSERT_NE(nullptr, sensor);
   sensor->SetScene(scene);
 
-  WaitForMessageTestHelper<gz::msgs::AnnotatedAxisAligned2DBox_V> boxHelper(
-      "/boundingbox_camera");
+  const std::string expectedFrameId = "boundingbox_custom_frame";
+
+  WaitForMessageTestHelper<BoxMessage> boxHelper(sensor->Topic());
+  WaitForMessageTestHelper<msgs::Image> imageHelper(
+      sensor->Topic() + "_image");
+  WaitForMessageTestHelper<msgs::CameraInfo> infoHelper(sensor->InfoTopic());
   EXPECT_TRUE(sensor->HasConnections());
 
   // Update once to create image
   mgr.RunOnce(std::chrono::steady_clock::duration::zero(), true);
 
   ASSERT_TRUE(boxHelper.WaitForMessage()) << boxHelper;
+  ASSERT_TRUE(imageHelper.WaitForMessage()) << imageHelper;
+  ASSERT_TRUE(infoHelper.WaitForMessage()) << infoHelper;
+
   const auto boxMsg = boxHelper.Message();
   ASSERT_TRUE(boxMsg.has_header());
-  ASSERT_LT(1, boxMsg.header().data_size());
+  ASSERT_LT(0, boxMsg.header().data_size());
   EXPECT_EQ("frame_id", boxMsg.header().data(0).key());
   ASSERT_EQ(1, boxMsg.header().data(0).value_size());
-  EXPECT_EQ("boundingbox_custom_frame", boxMsg.header().data(0).value(0));
+  EXPECT_EQ(expectedFrameId, boxMsg.header().data(0).value(0));
+
+  const auto imageMsg = imageHelper.Message();
+  ASSERT_TRUE(imageMsg.has_header());
+  ASSERT_LT(0, imageMsg.header().data_size());
+  EXPECT_EQ("frame_id", imageMsg.header().data(0).key());
+  ASSERT_EQ(1, imageMsg.header().data(0).value_size());
+  EXPECT_EQ(expectedFrameId, imageMsg.header().data(0).value(0));
+
+  const auto infoMsg = infoHelper.Message();
+  ASSERT_TRUE(infoMsg.has_header());
+  ASSERT_LT(0, infoMsg.header().data_size());
+  EXPECT_EQ("frame_id", infoMsg.header().data(0).key());
+  ASSERT_EQ(1, infoMsg.header().data(0).value_size());
+  EXPECT_EQ(expectedFrameId, infoMsg.header().data(0).value(0));
 
   // Clean up
   mgr.Remove(sensor->Id());
@@ -643,7 +687,13 @@ void BoundingBoxCameraSensorTest::CustomFrameId(
 //////////////////////////////////////////////////
 TEST_P(BoundingBoxCameraSensorTest, CustomFrameId)
 {
-  CustomFrameId(GetParam());
+  CustomFrameId<msgs::AnnotatedAxisAligned2DBox_V>(GetParam(), "visible_2d");
+}
+
+//////////////////////////////////////////////////
+TEST_P(BoundingBoxCameraSensorTest, CustomFrameId3D)
+{
+  CustomFrameId<msgs::AnnotatedOriented3DBox_V>(GetParam(), "3d");
 }
 
 INSTANTIATE_TEST_SUITE_P(BoundingBoxCameraSensor, BoundingBoxCameraSensorTest,
