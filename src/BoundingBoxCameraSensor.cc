@@ -483,7 +483,7 @@ bool BoundingBoxCameraSensor::Update(
   *stamp = msgs::Convert(_now);
   auto frame = imageMsg.mutable_header()->add_data();
   frame->set_key("frame_id");
-  frame->add_value(this->Name());
+  frame->add_value(this->FrameId());
   // Image data
   imageMsg.set_data(imageBuffer,
       rendering::PixelUtil::MemorySize(rendering::PF_R8G8B8,
@@ -516,7 +516,7 @@ bool BoundingBoxCameraSensor::Update(
     *stampBoxes = msgs::Convert(_now);
     auto frameBoxes = boxes3DMsg.mutable_header()->add_data();
     frameBoxes->set_key("frame_id");
-    frameBoxes->add_value(this->Name());
+    frameBoxes->add_value(this->FrameId());
   }
   else
   {
